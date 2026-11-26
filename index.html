@@ -1,3 +1,4 @@
+X
 <!-- Ice hockey engine: Sportradar stats feed; prediction model ih-poisson-v1 (see the model script near the end of this file). -->
 <!-- BB-ENGINE-SECTION:MASTER:MASTER-001 START | RANGE=1-66614| CODE_LINES=51457 | SHARE=100.00% | NAME=complete-engine-physical-coverage | CLASS=ENGINE-WIDE-COVERAGE -->
  
@@ -1225,8 +1226,8 @@ function bbFriendlyLeagueSelected() {
  
  
 function bbStoreIngest(events, source) {
-  // Result ingestion for hockey comes from the SofaScore event feeds.
-  // Hockey history is stored in the existing team context through ssProcessTeamEvents.
+  // Ice-hockey automatic fixtures and team history are fetched from Sportradar Gismo.
+  // This compatibility hook does not silently import or label SofaScore data as verified history.
   void events; void source;
   return 0;
 }
@@ -5094,10 +5095,10 @@ const BB_LOCK_REGISTRY = Object.freeze([
      
     <label for="leagueSelect">Select Ice Hockey League</label>
      
-    <select id="leagueSelect" class="league-box">
-      <option value="">- Select Ice Hockey League -</option>
-      <optgroup label="Ice Hockey competitions load automatically"></optgroup>
+    <select id="leagueSelect" class="league-box" aria-describedby="hockeyCatalogStatus">
+      <option value="">Loading Sportradar ice-hockey competitions...</option>
     </select>
+    <div id="hockeyCatalogStatus" role="status" aria-live="polite" style="font-size:11px;line-height:1.4;margin:5px 0 8px;color:#777">Discovering competitions from Sportradar. The list is provider-driven; it is not a hard-coded worldwide league count.</div>
   </div>
  
 <div class="section" id="espnSection" style="display: none">
@@ -5105,9 +5106,7 @@ const BB_LOCK_REGISTRY = Object.freeze([
     <h3>
       ⚡ Auto-Fetch
        
-      <span style="font-size: 11px; color: #aaa"
-        >(NHL · AHL · ECHL · NCAA Hockey · CHL · KHL · SHL · Liiga · DEL · IIHF & more)</span
-      >
+      <span style="font-size: 11px; color: #aaa">(Current ice-hockey competitions discovered from the Sportradar catalogue)</span>
     </h3>
 
      
@@ -5203,7 +5202,7 @@ const BB_LOCK_REGISTRY = Object.freeze([
          
         <div id="qualityPaceCard" style="margin-top:10px;padding:8px;border:1px solid var(--panel-border);background:var(--panel-soft);font-size:11px;line-height:1.6">
            
-          <div style="font-weight:800;margin-bottom:4px">Team form — recent goals for and against (SofaScore)</div>
+          <div style="font-weight:800;margin-bottom:4px">Team form — recent goals for and against (Sportradar)</div>
            
           <div id="qualityPaceBody" style="color:var(--muted)">Recent goals scored and allowed, including home/away splits, are loaded from the ice hockey match history.</div>
         </div>
@@ -5217,7 +5216,7 @@ const BB_LOCK_REGISTRY = Object.freeze([
     <h3>
       🔍 Team Lookup
        
-      <span style="font-size: 11px; color: #aaa">(Ice hockey — SofaScore)</span>
+      <span style="font-size: 11px; color: #aaa">(Legacy manual source — not used by automatic Sportradar fetching)</span>
     </h3>
 
      
@@ -6783,20 +6782,107 @@ function ssPeriodGoals(scoreObj) {
 const SR_GISMO_BASE = "https://stats.fn.sportradar.com/sportradar/en/Etc:UTC/gismo/";
 const SR_HOCKEY_SPORT_ID = 4;
 const _srCache = new Map();
+const _srInflight = new Map();
+const SR_CACHE_MAX = 250;
+function srGismoErrorMessage(status, body, fallback) {
+  const raw = String(body || "").trim();
+  if (raw.charAt(0) === "<" || /<!doctype html|<html/i.test(raw.slice(0, 300))) return "Sportradar returned an HTML challenge/page instead of JSON (HTTP " + status + ").";
+  if (status === 429) return "Sportradar rate-limited the request (HTTP 429). Retry after a short pause.";
+  if (status >= 500) return "Sportradar server error (HTTP " + status + ").";
+  return fallback || ("Sportradar HTTP " + status);
+}
 async function srGet(path, maxAgeMs, timeoutMs) {
+  path = String(path || "").replace(/^\/+/, "");
+  if (!path || /(?:^|\/)undefined(?:\/|$)|(?:^|\/)null(?:\/|$)/i.test(path) || /[?#\s]/.test(path)) throw new Error("Sportradar request blocked: invalid endpoint path.");
+  const ttl = Number.isFinite(Number(maxAgeMs)) ? Math.max(0, Number(maxAgeMs)) : 120000;
   const hit = _srCache.get(path);
-  if (hit && Date.now() - hit.at < (maxAgeMs || 120000)) return hit.data;
-  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const t = ctrl ? setTimeout(function () { ctrl.abort(); }, timeoutMs || 15000) : null;
-  try {
-    const r = await fetch(SR_GISMO_BASE + path, ctrl ? { signal: ctrl.signal } : {});
-    if (!r.ok) throw new Error("Sportradar HTTP " + r.status);
-    const j = await r.json();
-    const d = j && j.doc && j.doc[0];
-    if (!d || d.event === "exception") throw new Error("Sportradar: " + ((d && d.data && d.data.message) || "no data"));
-    _srCache.set(path, { at: Date.now(), data: d.data });
-    return d.data;
-  } finally { if (t) clearTimeout(t); }
+  if (ttl > 0 && hit && Date.now() - hit.at < ttl) return hit.data;
+  if (_srInflight.has(path)) return _srInflight.get(path);
+  const request = (async function () {
+    let lastError = null;
+    const maxAttempts = 3;
+    const operationSignal = window.__abortSignal || null;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (operationSignal && operationSignal.aborted) {
+        const canceled = new Error("Sportradar request cancelled because the selected match or fetch operation changed.");
+        canceled.name = "AbortError";
+        throw canceled;
+      }
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timeout = Number(timeoutMs) > 0 ? Number(timeoutMs) : 15000;
+      let timedOut = false, externallyAborted = false;
+      const timer = ctrl ? setTimeout(function () { timedOut = true; ctrl.abort(); }, timeout) : null;
+      let outerAbort = null;
+      try {
+        if (operationSignal && ctrl) {
+          outerAbort = function () { externallyAborted = true; ctrl.abort(); };
+          operationSignal.addEventListener("abort", outerAbort, { once: true });
+        }
+        const response = await fetch(SR_GISMO_BASE + path, {
+          signal: ctrl ? ctrl.signal : undefined,
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+          credentials: "omit"
+        });
+        const body = await response.text();
+        if (!response.ok) {
+          const e = new Error(srGismoErrorMessage(response.status, body));
+          e.status = response.status;
+          const retryAfter = Number(response.headers && response.headers.get ? response.headers.get("Retry-After") : NaN);
+          if (Number.isFinite(retryAfter) && retryAfter > 0) e.retryAfterMs = Math.min(10000, retryAfter * 1000);
+          throw e;
+        }
+        let payload;
+        try { payload = JSON.parse(body); }
+        catch (_parseError) { throw new Error(srGismoErrorMessage(response.status, body, "Sportradar returned invalid JSON.")); }
+        const doc = payload && Array.isArray(payload.doc) ? payload.doc[0] : null;
+        if (!doc || doc.event === "exception") {
+          const providerMessage = doc && doc.data && (doc.data.message || doc.data.error);
+          throw new Error("Sportradar response did not contain usable Gismo data" + (providerMessage ? ": " + String(providerMessage) : "."));
+        }
+        const data = doc.data;
+        if (data == null) throw new Error("Sportradar returned an empty data payload for " + path + ".");
+        if (ttl > 0) {
+          _srCache.set(path, { at: Date.now(), data: data });
+          if (_srCache.size > SR_CACHE_MAX) {
+            const oldest = Array.from(_srCache.entries()).sort(function (a, b) { return a[1].at - b[1].at; });
+            for (let i = 0; i < Math.max(1, _srCache.size - SR_CACHE_MAX); i++) _srCache.delete(oldest[i][0]);
+          }
+        }
+        try {
+          window.__bbSportradarRequestState = window.__bbSportradarRequestState || {};
+          window.__bbSportradarRequestState[path] = { ok: true, at: Date.now(), attempt: attempt + 1, cached: false };
+        } catch (_diagError) {}
+        return data;
+      } catch (err) {
+        if (externallyAborted || (operationSignal && operationSignal.aborted)) {
+          const canceled = new Error("Sportradar request cancelled because the selected match or fetch operation changed.");
+          canceled.name = "AbortError";
+          throw canceled;
+        }
+        if (timedOut || (err && err.name === "AbortError")) {
+          const timeoutError = new Error("Sportradar request timed out after " + timeout + " ms: " + path);
+          timeoutError.name = "TimeoutError";
+          lastError = timeoutError;
+        } else lastError = err;
+        const retryable = lastError && (lastError.status === 429 || lastError.status >= 500 || lastError.name === "TypeError" || lastError.name === "TimeoutError");
+        if (!retryable || attempt === maxAttempts - 1) break;
+        const delay = lastError.retryAfterMs || Math.min(5000, 400 * Math.pow(2, attempt));
+        await new Promise(function (resolve) { setTimeout(resolve, delay); });
+      } finally {
+        if (timer) clearTimeout(timer);
+        if (outerAbort && operationSignal) operationSignal.removeEventListener("abort", outerAbort);
+      }
+    }
+    try {
+      window.__bbSportradarRequestState = window.__bbSportradarRequestState || {};
+      window.__bbSportradarRequestState[path] = { ok: false, at: Date.now(), error: String(lastError && lastError.message || lastError || "request failed") };
+    } catch (_diagError) {}
+    throw lastError || new Error("Sportradar request failed without a usable response.");
+  })();
+  _srInflight.set(path, request);
+  try { return await request; }
+  finally { if (_srInflight.get(path) === request) _srInflight.delete(path); }
 }
 
 function srHockeyStatusText(m) {
@@ -6828,6 +6914,8 @@ function srHockeyIsEnded(m) {
 // Normalise a Sportradar hockey match into the common event shape.
 function srMatchToHockeyEvent(m) {
   if (!m || !m.teams || !m.teams.home || !m.teams.away) return null;
+  const matchId = [m._id, m.id].find(function (value) { return value != null && String(value).trim() !== "" && !/^(undefined|null)$/i.test(String(value).trim()); });
+  if (matchId == null) return null;
   const res = m.result || {}, per = m.periods || {};
   const num = function (v) { if (v === null || v === undefined || v === "") return null; const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : null; };
   const ended = srHockeyIsEnded(m), notPlayed = srHockeyNotPlayed(m);
@@ -6864,10 +6952,13 @@ function srMatchToHockeyEvent(m) {
     const elapsed = Math.max(0, played - Math.min(periodNo - 1, 3) * plen);
     periodStart = Math.floor(Date.now() / 1000 - elapsed);
   }
-  const tm = function (t) { return { id: String(t.uid != null ? t.uid : t._id), name: t.mediumname || t.name || "", shortName: t.name || "", nameCode: t.abbr || "" }; };
+  const tm = function (t) {
+    const teamId = [t.uid, t._id, t.id].find(function (value) { return value != null && String(value).trim() !== "" && !/^(undefined|null)$/i.test(String(value).trim()); });
+    return { id: teamId == null ? "" : String(teamId), name: t.mediumname || t.name || "", shortName: t.name || "", nameCode: t.abbr || "" };
+  };
   const venueRaw = m.venue || m.stadium || m.arena || {};
   const ev = {
-    id: String(m._id), startTimestamp: Number(m.time && m.time.uts) || 0,
+    id: String(matchId), startTimestamp: Number(m.time && m.time.uts) || 0,
     status: { type: type, description: description, finished: ended },
     tournament: { name: m._tournamentName || "", category: { name: "", sport: { slug: "ice-hockey" } }, uniqueTournament: { id: m._utid != null ? String(m._utid) : "", name: m._tournamentName || "" } },
     homeTeam: tm(m.teams.home), awayTeam: tm(m.teams.away), homeScore: hs, awayScore: as,
@@ -7076,6 +7167,7 @@ function ssProcessTeamEvents_LEGACY(events, teamId, label, fixtureTournamentId, 
   if (!tid) return empty;
   const selectedOption = document.getElementById("leagueSelect")?.selectedOptions?.[0] || null;
   const selectedTournamentId = fixtureTid || String(selectedOption?.dataset?.iceHockeyTournamentId || "").trim() || null;
+  const selectedSeasonId = String(selectedOption?.dataset?.iceHockeySeasonId || "").trim() || null;
   const seen = new Set();
   const games = [];
   (Array.isArray(events) ? events : []).forEach(function (ev) {
@@ -7091,7 +7183,12 @@ function ssProcessTeamEvents_LEGACY(events, teamId, label, fixtureTournamentId, 
     const isHome = homeId === tid;
     if (!isHome && awayId !== tid) return;
     const tournamentId = ssEventUniqueTid(ev);
-    if (selectedTournamentId && String(tournamentId || "") !== selectedTournamentId) return;
+    const eventSeasonId = String(ev.seasonId || ev._seasonid || "").trim();
+    const matchesSelectedTournament = !!selectedTournamentId && String(tournamentId || "") === selectedTournamentId;
+    const matchesSelectedSeason = !!selectedSeasonId && !!eventSeasonId && eventSeasonId === selectedSeasonId;
+    // The team-last-X feed can omit _utid on otherwise valid records. A match is still
+    // safely attributable to the selected competition when its season ID exactly matches.
+    if (selectedTournamentId && !matchesSelectedTournament && !matchesSelectedSeason) return;
     const mine = isHome ? ev.homeScore : ev.awayScore;
     const opp = isHome ? ev.awayScore : ev.homeScore;
     const myGoals = ssFinalHockeyGoals(mine);
@@ -7122,7 +7219,7 @@ function ssProcessTeamEvents_LEGACY(events, teamId, label, fixtureTournamentId, 
       teamId: tid,
       opponentId: isHome ? awayId : homeId,
       completed: true,
-      provider: "sofascore-ice-hockey",
+      provider: "sportradar-gismo-ice-hockey",
       overtime: wentOvertime,
       venueCity: ev.venue?.city?.name || null,
       venueState: ev.venue?.stadium?.name || ev.venue?.name || null,
@@ -26307,7 +26404,7 @@ function selectTeam(side, name, id) {
   validateFetchSection();
 }
  
-// Team IDs come from the SofaScore team catalogue (search + selection); there is no static team-name map.
+// Team IDs for automatic ice-hockey fetching are resolved from the selected Sportradar season; there is no static team-name map.
 function lookupTeamId(name, leagueHint) {
   return null;
 }
@@ -28958,6 +29055,7 @@ function bbWipeMatchState(reason) {
   ["aAutoTag", "bAutoTag", "h2hAutoTag", "mAutoTag", "aIntegrityTag", "bIntegrityTag"].forEach((id) => { const el = document.getElementById(id); if (el) el.style.display = "none"; });
   try { closeDrop("dropA"); closeDrop("dropB"); } catch (_e) {}
   selectedTeamIds = { A: null, B: null };
+  window.__bbPickedFixtureTeams = null;
   g_lastFetchedTeams = { A: "", B: "" };
   g_fetchMeta = defaultFetchMeta();
   AppState.context.data = defaultMassacreFetchContext();
@@ -29115,6 +29213,13 @@ function pickFixture(homeName, homeId, awayName, awayId, eventDate) {
   document.getElementById("teamBName").value = awayName;
   selectedTeamIds.A = String(homeId || "");
   selectedTeamIds.B = String(awayId || "");
+  let pickedLeagueMeta = null;
+  try { pickedLeagueMeta = typeof window.getSelectedIceHockeyLeagueMeta === "function" ? window.getSelectedIceHockeyLeagueMeta() : null; } catch (_pickedMetaError) {}
+  window.__bbPickedFixtureTeams = {
+    tournamentId: pickedLeagueMeta && pickedLeagueMeta.id ? String(pickedLeagueMeta.id) : "",
+    A: { id: String(homeId || ""), name: String(homeName || "") },
+    B: { id: String(awayId || ""), name: String(awayName || "") },
+  };
   if (typeof updateCardExtraLabels === "function") updateCardExtraLabels();
   validateFetchSection();
   accordionOpen("espnSection");
@@ -29361,6 +29466,7 @@ function onLeagueChange() {
     syncH2HCheckbox("h1", false);
   }
   selectedTeamIds = { A: null, B: null };
+  window.__bbPickedFixtureTeams = null;
   g_lastFetchedTeams = { A: "", B: "" };
   g_fetchMeta = defaultFetchMeta();
   AppState.context.data = defaultMassacreFetchContext();
@@ -30750,7 +30856,7 @@ const fixtureSelect = document.getElementById("fixtureSelect");
     var out = [];
      
     Array.prototype.forEach.call(sel.options, function (o) {
-      if (!o.value || o.value === "unknown") return;
+      if (!o.value || o.value === "unknown" || o.disabled || o.dataset.fixtureAvailability === "no-season-id") return;
       var ok = true; try { ok = typeof isAutoFetchLeague === "function" ? isAutoFetchLeague(o.value) : true; } catch (e) { ok = true; }
       if (ok) out.push({ v: o.value, t: String(o.textContent || o.value).trim() });
     });
@@ -37863,7 +37969,7 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
   "use strict";
   const SPORT = "ice-hockey";
   const CACHE_KEY = "BB_SR_HOCKEY_LEAGUES_V1";
-  const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+  const CACHE_TTL_MS = 15 * 60 * 1000;
   let leagueCatalogPromise = null;
   const norm = function (v) { return String(v || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, ""); };
   const txt = function (v) { return String(v == null ? "" : v).trim(); };
@@ -37882,65 +37988,132 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
   };
 
   // ---- league catalogue -----------------------------------------------------------------
-  // Walks the feed's category/tournament tree. Field names are read defensively because the
-  // tree nests tournaments under country ("realcategory") nodes.
+  // The catalogue is provider-driven. We deliberately do not hard-code a short list of
+  // famous leagues: every current ice-hockey competition returned by the configured
+  // Sportradar discovery feeds is included, with its current season ID where available.
+  function seasonIdValue(value) {
+    if (value == null || value === "") return "";
+    if (typeof value !== "object") return txt(value);
+    const candidates = [value._sid, value.sid, value.seasonId, value.season_id, value.id, value._id, value.uid];
+    for (let i = 0; i < candidates.length; i++) if (candidates[i] != null && candidates[i] !== "") return txt(candidates[i]);
+    return "";
+  }
+  function currentSeasonId(node) {
+    if (!node || typeof node !== "object") return "";
+    const direct = [node.currentseason, node.currentSeason, node.current_season, node.currentSeasonId,
+      node.current_season_id, node.seasonid, node.seasonId, node._seasonid, node._sid];
+    for (let i = 0; i < direct.length; i++) {
+      const value = seasonIdValue(direct[i]);
+      if (value) return value;
+    }
+    const seasons = Array.isArray(node.seasons) ? node.seasons : [];
+    const current = seasons.find(function (x) { return x && (x.current === true || x.is_current === true || x.currentSeason === true); });
+    return current ? seasonIdValue(current) : "";
+  }
   function collectTournaments(node, category, out) {
-    if (Array.isArray(node)) { node.forEach(function (n) { collectTournaments(n, category, out); }); return; }
+    if (Array.isArray(node)) { node.forEach(function (item) { collectTournaments(item, category, out); }); return; }
     if (!node || typeof node !== "object") return;
     let cat = category;
-    if (node._doc === "realcategory" || (node.cc && typeof node.cc === "object" && (node.tournaments || node.uniquetournaments))) {
+    const doc = txt(node._doc || node.doc || "").toLowerCase().replace(/[^a-z]/g, "");
+    if (doc === "realcategory" || (node.cc && typeof node.cc === "object" && (node.tournaments || node.uniquetournaments))) {
       cat = txt((node.cc && node.cc.name) || node.name || category);
     }
-    const utid = node._utid != null ? node._utid : (node.utid != null ? node.utid : (node._doc === "uniquetournament" ? node._id : null));
-    const season = node.currentseason != null ? node.currentseason : (node.seasonid != null ? node.seasonid : (node.currentSeasonId != null ? node.currentSeasonId : null));
-    if (utid != null && (node.name || node.abbr) && (node._doc === "tournament" || node._doc === "uniquetournament" || season != null)) {
-      out.push({ id: String(utid), name: txt(node.name || node.abbr), category: cat || "International", seasonId: season != null ? String(season) : "", friendly: !!node.friendly, outdated: node.outdated === true });
+    let tournamentId = node._utid != null ? node._utid : (node.utid != null ? node.utid : null);
+    // `_id` is a tournament identifier only on a unique-tournament node. A plain
+    // tournament node can be a season/round container; never promote its `_id`.
+    if (tournamentId == null && (doc === "uniquetournament" || node.uniqueTournament === true)) tournamentId = node._id != null ? node._id : node.id;
+    if (tournamentId == null && node.uniqueTournament && typeof node.uniqueTournament === "object") {
+      tournamentId = node.uniqueTournament.id != null ? node.uniqueTournament.id : node.uniqueTournament._id;
     }
-    Object.keys(node).forEach(function (k) { const v = node[k]; if (v && typeof v === "object") collectTournaments(v, cat, out); });
+    const seasonId = currentSeasonId(node);
+    const name = txt(node.name || node.abbr || (node.uniqueTournament && node.uniqueTournament.name));
+    const isTournamentNode = doc.indexOf("tournament") >= 0 || node._utid != null || node.utid != null || (!!seasonId && !!name);
+    const virtualText = name + " " + (cat || "");
+    const virtualCompetition = /\b(esport|e-sport|cyber|simulated|simulation|virtual|e-ice-hockey)\b/i.test(virtualText);
+    if (tournamentId != null && name && isTournamentNode && !virtualCompetition) {
+      const friendly = !!(node.friendly || node.isFriendly || /friendly/i.test(name));
+      out.push({ id: String(tournamentId), name: name, category: cat || "International", seasonId: seasonId, friendly: friendly, outdated: node.outdated === true });
+    }
+    Object.keys(node).forEach(function (key) {
+      const value = node[key];
+      if (value && typeof value === "object") collectTournaments(value, cat, out);
+    });
   }
   function readCache() {
     try {
-      const o = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
-      if (o && Array.isArray(o.rows) && o.rows.length) return o;
+      const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+      if (cached && Array.isArray(cached.rows) && cached.rows.length) return cached;
     } catch (_e) {}
     return null;
   }
-  function writeCache(rows) { try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), rows: rows })); } catch (_e) {} }
+  function writeCache(rows, status) {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), rows: rows, status: status || null })); } catch (_e) {}
+  }
   async function fetchCatalogFromFeed() {
-    const paths = ["config_tree_mini/41/0/" + SR_HOCKEY_SPORT_ID, "config_tree_mini/41/0/" + SR_HOCKEY_SPORT_ID + "/0", "config_tournaments/1/" + SR_HOCKEY_SPORT_ID];
-    const diag = { tried: [] };
+    const paths = [
+      "config_tree_mini/41/0/" + SR_HOCKEY_SPORT_ID,
+      "config_tree_mini/41/0/" + SR_HOCKEY_SPORT_ID + "/0",
+      "config_tournaments/1/" + SR_HOCKEY_SPORT_ID
+    ];
+    const diag = { tried: [], requested: paths.length, succeeded: 0, failed: 0, uniqueCompetitions: 0, complete: false, at: Date.now() };
     window.__bbHockeyCatalogDiag = diag;
-    const results = await Promise.allSettled(paths.map(function (p) { return srGet(p, 600000, 15000); }));
+    const results = await Promise.allSettled(paths.map(function (path) { return srGet(path, 600000, 18000); }));
     const rows = new Map();
-    results.forEach(function (r, i) {
-      if (r.status !== "fulfilled") { diag.tried.push({ path: paths[i], ok: false, error: String(r.reason && r.reason.message || r.reason) }); return; }
+    results.forEach(function (result, index) {
+      if (result.status !== "fulfilled") {
+        diag.failed++;
+        diag.tried.push({ path: paths[index], ok: false, error: String(result.reason && result.reason.message || result.reason) });
+        return;
+      }
+      diag.succeeded++;
       const found = [];
-      collectTournaments(r.value, "", found);
-      diag.tried.push({ path: paths[i], ok: true, tournaments: found.length });
-      found.forEach(function (t) {
-        if (t.outdated) return;
-        const prior = rows.get(t.id);
-        if (!prior || (!prior.seasonId && t.seasonId)) rows.set(t.id, t);
+      collectTournaments(result.value, "", found);
+      diag.tried.push({ path: paths[index], ok: true, tournaments: found.length });
+      found.forEach(function (tournament) {
+        if (tournament.outdated) return;
+        const prior = rows.get(tournament.id);
+        if (!prior || (!prior.seasonId && tournament.seasonId) || (prior.category === "International" && tournament.category !== "International")) {
+          rows.set(tournament.id, tournament);
+        }
       });
     });
-    return Array.from(rows.values());
+    diag.uniqueCompetitions = rows.size;
+    diag.complete = diag.succeeded === paths.length && rows.size > 0;
+    if (!rows.size) throw new Error("Sportradar returned no usable competitions from " + diag.succeeded + "/" + paths.length + " catalogue requests.");
+    return { rows: Array.from(rows.values()), status: { complete: diag.complete, succeeded: diag.succeeded, requested: paths.length, failed: diag.failed, at: diag.at } };
   }
   async function getCatalog() {
     if (leagueCatalogPromise) return leagueCatalogPromise;
     leagueCatalogPromise = (async function () {
       const cached = readCache();
-      if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.rows;
-      let rows = [];
-      try { rows = await fetchCatalogFromFeed(); } catch (_e) { rows = []; }
-      if (rows.length) { writeCache(rows); return rows; }
-      if (cached) return cached.rows;   // stale cache is better than nothing
-      return [];
+      const cacheAge = cached ? Math.max(0, Date.now() - Number(cached.at || 0)) : Infinity;
+      const cacheStatus = cached && cached.status ? cached.status : { complete: false, succeeded: 0, requested: 0, failed: 0 };
+      if (cached && cacheAge < CACHE_TTL_MS) {
+        return { rows: cached.rows, status: Object.assign({}, cacheStatus, { cached: true, stale: false, ageMs: cacheAge }) };
+      }
+      try {
+        const fresh = await fetchCatalogFromFeed();
+        writeCache(fresh.rows, fresh.status);
+        return { rows: fresh.rows, status: Object.assign({}, fresh.status, { cached: false, stale: false, ageMs: 0 }) };
+      } catch (error) {
+        const failure = String(error && error.message || error);
+        if (cached) return { rows: cached.rows, status: Object.assign({}, cacheStatus, { cached: true, stale: true, ageMs: cacheAge, error: failure }) };
+        throw error;
+      }
     })();
-    return leagueCatalogPromise;
+    try { return await leagueCatalogPromise; }
+    finally { leagueCatalogPromise = null; }
   }
   function sortRows(rows) {
     const cmp = function (a, b) { return String(a).localeCompare(String(b), undefined, { sensitivity: "base", numeric: true }); };
-    return rows.slice().sort(function (a, b) { return cmp(a.category, b.category) || cmp(a.name, b.name); });
+    return rows.slice().sort(function (a, b) { return cmp(a.category, b.category) || cmp(a.name, b.name) || cmp(a.id, b.id); });
+  }
+  function catalogStatusText(status, count) {
+    status = status || {};
+    if (status.stale) return "⚠ Showing " + count + " saved Sportradar competitions because the latest catalogue refresh failed. " + String(status.error || "") + " ESPN is not connected in this build.";
+    if (status.failed) return "⚠ " + count + " competitions discovered; catalogue is PARTIAL (" + status.succeeded + "/" + status.requested + " discovery requests succeeded). Missing competitions are possible. ESPN is not connected in this build.";
+    if (status.complete) return "✓ " + count + " competitions returned by all configured Sportradar discovery requests. This is provider coverage, not a guarantee of every league worldwide. ESPN is not connected in this build.";
+    return count + " competitions returned by Sportradar. Coverage status not fully verified. ESPN is not connected in this build.";
   }
   function renderLeagueOptions(select, rows) {
     const oldValue = String(select.value || "");
@@ -37949,44 +38122,55 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
     placeholder.value = "";
     placeholder.textContent = "- Select Ice Hockey League -";
     select.appendChild(placeholder);
-    // The league picker lists options flat, A-Z by label, so options must be in label order.
     sortRows(rows).forEach(function (row) {
       const option = document.createElement("option");
       option.value = "ih_" + row.id;
-      option.textContent = row.category + " — " + row.name;
+      option.textContent = row.category + " — " + row.name + (row.seasonId ? "" : " (no current season feed)");
       option.dataset.iceHockeyTournamentId = row.id;
       option.dataset.iceHockeySeasonId = row.seasonId || "";
       option.dataset.iceHockeyLeagueName = row.name;
       option.dataset.iceHockeyCategory = row.category;
       option.dataset.sport = SPORT;
+      option.dataset.catalogFriendly = row.friendly ? "1" : "0";
+      if (!row.seasonId) {
+        option.disabled = true;
+        option.dataset.fixtureAvailability = "no-season-id";
+        option.title = "Sportradar lists this competition but did not return a current season identifier; automatic fixtures/history cannot be verified yet.";
+      }
       select.appendChild(option);
     });
-    select.value = oldValue && /^ih_/.test(oldValue) ? oldValue : "";
+    select.value = oldValue && Array.from(select.options).some(function (o) { return o.value === oldValue && !o.disabled; }) ? oldValue : "";
     if (!select.value) select.selectedIndex = 0;
     try { if (window.bbLeaguePicker && typeof window.bbLeaguePicker.refresh === "function") window.bbLeaguePicker.refresh(); } catch (_e) {}
   }
   async function loadLeagueOptions() {
     const select = document.getElementById("leagueSelect");
     if (!select) return;
-    let rows = [];
-    let failure = "";
-    try { rows = await getCatalog(); } catch (err) { failure = err && err.message ? err.message : String(err); }
-    if (rows.length) {
+    const statusEl = document.getElementById("hockeyCatalogStatus");
+    select.setAttribute("aria-busy", "true");
+    if (statusEl) statusEl.textContent = "Discovering current ice-hockey competitions from Sportradar...";
+    try {
+      const catalogue = await getCatalog();
+      const rows = catalogue && Array.isArray(catalogue.rows) ? catalogue.rows : [];
+      if (!rows.length) throw new Error("Sportradar returned no current ice-hockey competitions.");
       renderLeagueOptions(select, rows);
-      try { engineDebug("Ice hockey league catalogue loaded", { competitions: rows.length, provider: "Sportradar" }); } catch (_e) {}
-      return;
+      if (statusEl) statusEl.textContent = catalogStatusText(catalogue.status, rows.length);
+      window.__bbHockeyCatalogState = { count: rows.length, status: catalogue.status || {}, at: Date.now() };
+      try { engineDebug("Ice hockey league catalogue loaded", { competitions: rows.length, provider: "Sportradar Gismo", status: catalogue.status, noSeason: rows.filter(function (r) { return !r.seasonId; }).length }); } catch (_e) {}
+    } catch (error) {
+      select.innerHTML = "";
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "Could not load Sportradar competitions — retrying";
+      select.appendChild(option);
+      if (statusEl) statusEl.textContent = "❌ " + String(error && error.message || error);
+      try { if (window.bbLeaguePicker && typeof window.bbLeaguePicker.refresh === "function") window.bbLeaguePicker.refresh(); } catch (_e) {}
+      try { engineDebug("Ice hockey league catalogue unavailable", { error: String(error && error.message || error), diag: window.__bbHockeyCatalogDiag || null }); } catch (_e) {}
+      const attempt = (window.__bbHockeyCatalogRetries = (window.__bbHockeyCatalogRetries || 0) + 1);
+      if (attempt <= 5) setTimeout(loadLeagueOptions, Math.min(60000, 5000 * Math.pow(2, attempt - 1)));
+    } finally {
+      select.removeAttribute("aria-busy");
     }
-    select.innerHTML = "";
-    const o = document.createElement("option");
-    o.value = "";
-    o.textContent = "Could not load ice hockey leagues (Sportradar feed) — see Debug";
-    select.appendChild(o);
-    try { if (window.bbLeaguePicker && typeof window.bbLeaguePicker.refresh === "function") window.bbLeaguePicker.refresh(); } catch (_e) {}
-    leagueCatalogPromise = null;
-    try { engineDebug("Ice hockey league catalogue unavailable", { error: failure, diag: window.__bbHockeyCatalogDiag || null }); } catch (_e) {}
-    // Retry a few times (network blips); each success replaces the placeholder with the sorted list.
-    const attempt = (window.__bbHockeyCatalogRetries = (window.__bbHockeyCatalogRetries || 0) + 1);
-    if (attempt <= 3) setTimeout(loadLeagueOptions, attempt === 1 ? 5000 : attempt === 2 ? 15000 : 45000);
   }
   window.loadIceHockeyLeagueOptions = loadLeagueOptions;
 
@@ -38000,18 +38184,51 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
     const d = new Date(Number(ts) * 1000);
     return Number.isNaN(d.getTime()) ? "" : d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   }
+  function gismoMatches(data) {
+    if (Array.isArray(data)) return data;
+    if (!data || typeof data !== "object") return [];
+    if (Array.isArray(data.matches)) return data.matches;
+    if (Array.isArray(data.events)) return data.events;
+    if (data.data && Array.isArray(data.data.matches)) return data.data.matches;
+    if (data.data && Array.isArray(data.data.events)) return data.data.events;
+    return [];
+  }
   async function seasonEvents(meta) {
-    if (!meta || !meta.seasonId) throw new Error("This league has no current season id in the Sportradar catalogue.");
-    let d = await srGet("stats_season_fixtures2/" + encodeURIComponent(meta.seasonId), 60000);
-    let matches = d && Array.isArray(d.matches) ? d.matches : [];
-    if (!matches.length) {
-      try { d = await srGet("stats_season_fixtures2/" + encodeURIComponent(meta.seasonId) + "/1", 60000); matches = d && Array.isArray(d.matches) ? d.matches : []; } catch (_e) {}
+    if (!meta || !meta.seasonId) throw new Error("Sportradar did not provide a current season ID for this competition.");
+    const seasonId = String(meta.seasonId);
+    const paths = ["stats_season_fixtures2/" + encodeURIComponent(seasonId), "stats_season_fixtures2/" + encodeURIComponent(seasonId) + "/1"];
+    let matches = [], success = 0, failures = [];
+    for (let i = 0; i < paths.length; i++) {
+      try {
+        const data = await srGet(paths[i], 60000, 18000);
+        success++;
+        const rows = gismoMatches(data);
+        if (rows.length) { matches = rows; break; }
+      } catch (error) {
+        failures.push(paths[i] + ": " + String(error && error.message || error));
+      }
     }
-    const out = [];
-    matches.forEach(function (m) {
-      const ev = srMatchToHockeyEvent(Object.assign({ _tournamentName: meta.name, _utid: meta.id }, m));
-      if (ev && ev.startTimestamp) out.push(ev);
+    if (!success) throw new Error("Could not retrieve Sportradar season fixtures: " + failures.join("; "));
+    // An empty successful response is not proof of zero fixtures when the fallback
+    // request failed. Surface that state as unknown/failed rather than a false empty season.
+    if (!matches.length && failures.length) {
+      throw new Error("Sportradar season fixture retrieval is incomplete: no matches were returned by a successful request and another configured request failed. " + failures.join("; "));
+    }
+    const out = [], seen = new Set();
+    matches.forEach(function (match) {
+      if (!match || typeof match !== "object") return;
+      const raw = Object.assign({}, match);
+      raw._tournamentName = raw._tournamentName || meta.name;
+      raw._utid = raw._utid != null ? raw._utid : (raw.utid != null ? raw.utid : meta.id);
+      raw._seasonid = raw._seasonid != null ? raw._seasonid : (raw.seasonid != null ? raw.seasonid : seasonId);
+      const event = srMatchToHockeyEvent(raw);
+      if (!event || !event.id || !event.startTimestamp || seen.has(event.id)) return;
+      seen.add(event.id);
+      event.provider = "sportradar-gismo";
+      out.push(event);
     });
+    out.sort(function (a, b) { return a.startTimestamp - b.startTimestamp; });
+    window.__bbHockeySeasonFetchDiag = { competition: meta.name, tournamentId: String(meta.id), seasonId: seasonId, returned: out.length, requestsSucceeded: success, requestFailures: failures, at: Date.now() };
     return out;
   }
   window.srHockeySeasonEvents = seasonEvents;
@@ -38020,61 +38237,63 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
     const meta = window.getSelectedIceHockeyLeagueMeta();
     if (!select || !meta) return;
     const targetKey = absoluteDateKey || getLocalDateKey(offset || 0);
-    // getLocalDateKey() returns YYYYMMDD; the feed timestamps are compared as YYYY-MM-DD.
     const rawKey = String(targetKey || "");
     const localDate = /^\d{8}$/.test(rawKey) ? rawKey.slice(0, 4) + "-" + rawKey.slice(4, 6) + "-" + rawKey.slice(6, 8) : (rawKey || localDateKeyFromTimestamp(Date.now() / 1000));
     const todayKey = localDateKeyFromTimestamp(Date.now() / 1000);
-    let all = [];
-    let failed = "";
-    try { all = await seasonEvents(meta); } catch (err) { failed = err && err.message ? err.message : String(err); }
+    let all = [], failed = "";
+    try { all = await seasonEvents(meta); }
+    catch (error) { failed = error && error.message ? error.message : String(error); }
     if (myToken !== _fixtureLoadToken) return;
-    const events = all.filter(function (ev) {
-      if (localDateKeyFromTimestamp(ev.startTimestamp) !== localDate) return false;
-      const fin = ev.status.type === "finished";
-      // Completed matches are listed only for past dates (results); today and later show upcoming/live matches.
-      if (fin && !(localDate < todayKey)) return false;
-      if (ev.status.type === "canceled" || ev.status.type === "postponed") return false;
-      return !!(ev.homeTeam.name && ev.awayTeam.name);
+    const events = all.filter(function (event) {
+      if (localDateKeyFromTimestamp(event.startTimestamp) !== localDate) return false;
+      const finished = event.status.type === "finished";
+      if (finished && !(localDate < todayKey)) return false;
+      if (event.status.type === "canceled" || event.status.type === "postponed") return false;
+      return !!(event.homeTeam.name && event.awayTeam.name);
     }).sort(function (a, b) { return a.startTimestamp - b.startTimestamp; });
     select.innerHTML = "";
     const first = document.createElement("option");
     first.value = "";
-    if (events.length) first.textContent = "- Select ice hockey match -";
-    else if (failed) first.textContent = "Unable to load matches — " + failed;
-    else {
-      const next = all.filter(function (ev) { return ev.status.type === "notstarted" && ev.startTimestamp * 1000 > Date.now(); }).sort(function (a, b) { return a.startTimestamp - b.startTimestamp; })[0];
-      first.textContent = "No matches found for this league/date" + (next ? " (next: " + new Date(next.startTimestamp * 1000).toLocaleDateString() + ")" : "");
-    }
+    if (events.length) first.textContent = "- Select Sportradar match -";
+    else if (failed) first.textContent = "Unable to verify Sportradar fixtures — see status";
+    else first.textContent = "No Sportradar matches returned for this date";
     select.appendChild(first);
-    events.forEach(function (ev) {
-      const opt = document.createElement("option");
-      opt.value = String(ev.id);
-      let res = "";
-      if (ev.status.type === "finished") {
-        const hg = ssFinalHockeyGoals(ev.homeScore), ag = ssFinalHockeyGoals(ev.awayScore);
-        const d = String(ev.status.description || "").toLowerCase();
-        const sfx = /penalt|shootout/.test(d) ? " (SO)" : /overtime|aot|extra/.test(d) ? " (OT)" : "";
-        if (Number.isInteger(hg) && Number.isInteger(ag)) res = " · FT " + hg + "–" + ag + sfx;
+    events.forEach(function (event) {
+      const option = document.createElement("option");
+      option.value = String(event.id);
+      let resultText = "";
+      if (event.status.type === "finished") {
+        const homeGoals = ssFinalHockeyGoals(event.homeScore), awayGoals = ssFinalHockeyGoals(event.awayScore);
+        const description = String(event.status.description || "").toLowerCase();
+        const suffix = /penalt|shootout/.test(description) ? " (SO)" : /overtime|aot|extra/.test(description) ? " (OT)" : "";
+        if (Number.isInteger(homeGoals) && Number.isInteger(awayGoals)) resultText = " · FT " + homeGoals + "–" + awayGoals + suffix;
       }
-      opt.textContent = ev.homeTeam.name + " vs " + ev.awayTeam.name + " · " + displayDate(ev.startTimestamp) + res;
-      opt.dataset.home = ev.homeTeam.name;
-      opt.dataset.homeId = ev.homeTeam.id;
-      opt.dataset.away = ev.awayTeam.name;
-      opt.dataset.awayId = ev.awayTeam.id;
-      opt.dataset.eventDate = new Date(ev.startTimestamp * 1000).toISOString();
-      opt.dataset.eventTimestamp = String(ev.startTimestamp);
-      opt.dataset.eventId = String(ev.id);
-      opt.dataset.srMatchId = String(ev.id);
-      opt.dataset.tournamentId = meta.id;
-      opt.dataset.source = "sportradar";
-      opt.dataset.venueName = String(ev.venue && ev.venue.name || "");
-      opt.dataset.venueCity = String(ev.venue && ev.venue.city && ev.venue.city.name || "");
-      opt.dataset.venueCountry = String(ev.venue && ev.venue.country && ev.venue.country.name || "");
-      select.appendChild(opt);
+      option.textContent = event.homeTeam.name + " vs " + event.awayTeam.name + " · " + displayDate(event.startTimestamp) + resultText;
+      option.dataset.home = event.homeTeam.name;
+      option.dataset.homeId = event.homeTeam.id;
+      option.dataset.away = event.awayTeam.name;
+      option.dataset.awayId = event.awayTeam.id;
+      option.dataset.eventDate = new Date(event.startTimestamp * 1000).toISOString();
+      option.dataset.eventTimestamp = String(event.startTimestamp);
+      option.dataset.eventId = String(event.id);
+      option.dataset.srMatchId = String(event.id);
+      option.dataset.tournamentId = meta.id;
+      option.dataset.seasonId = meta.seasonId || "";
+      option.dataset.source = "sportradar";
+      option.dataset.venueName = String(event.venue && event.venue.name || "");
+      option.dataset.venueCity = String(event.venue && event.venue.city && event.venue.city.name || "");
+      option.dataset.venueCountry = String(event.venue && event.venue.country && event.venue.country.name || "");
+      select.appendChild(option);
     });
     select.value = "";
     try { bbUpdateFixtureVenueDisplay(); } catch (_e) {}
-    try { engineDebug("Ice hockey fixtures loaded", { league: meta.name, date: localDate, count: events.length, error: failed || undefined }); } catch (_e) {}
+    try {
+      engineDebug("Ice hockey fixtures loaded", { league: meta.name, date: localDate, count: events.length, seasonRecords: all.length, source: "Sportradar Gismo season fixtures", error: failed || undefined });
+    } catch (_e) {}
+    const statusEl = document.getElementById("hockeyCatalogStatus");
+    if (statusEl) statusEl.textContent = failed
+      ? "❌ Fixture retrieval failed for " + meta.name + ": " + failed
+      : "Sportradar returned " + all.length + " season records; " + events.length + " match(es) listed for " + localDate + ". SportyBet availability is checked separately in Auto Parlay/bookmaker tools.";
   };
 
   // ---- teams ----------------------------------------------------------------------------
@@ -38098,23 +38317,62 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
     }).filter(function (t) { return t.score > 0; }).sort(function (a, b) { return b.score - a.score || a.name.localeCompare(b.name); }).slice(0, 20);
   };
   async function resolveTeamId(name, currentId, meta) {
-    if (currentId && /^\d+$/.test(String(currentId))) return String(currentId);
-    const teams = await leagueTeams(meta);
     const wanted = norm(name);
-    const exact = teams.filter(function (t) { return norm(t.name) === wanted || norm(t.shortName) === wanted; });
+    // A selected fixture supplies a provider-verified team ID + displayed name pair.
+    // Preserve that identity even if the season-team aggregation endpoint omits a scheduled side.
+    if (currentId && wanted) {
+      const picked = window.__bbPickedFixtureTeams || null;
+      const sameCompetition = !!(picked && (!picked.tournamentId || String(picked.tournamentId) === String(meta.id)));
+      const pickedPairs = sameCompetition ? [picked.A, picked.B].filter(Boolean) : [];
+      if (pickedPairs.some(function (pair) { return pair.id != null && String(pair.id) === String(currentId) && norm(pair.name) === wanted; })) return String(currentId);
+      const fixtureSelect = document.getElementById("fixtureSelect");
+      const fixtureOption = fixtureSelect && fixtureSelect.selectedOptions ? fixtureSelect.selectedOptions[0] : null;
+      const ds = fixtureOption && fixtureOption.dataset || {};
+      const fixturePairs = [[ds.home, ds.homeId], [ds.away, ds.awayId]];
+      if (fixturePairs.some(function (pair) { return pair[1] != null && String(pair[1]) === String(currentId) && norm(pair[0]) === wanted; })) return String(currentId);
+    }
+    const teams = await leagueTeams(meta);
+    if (currentId) {
+      const byId = teams.filter(function (team) { return String(team.id) === String(currentId); });
+      if (byId.length === 1 && norm(byId[0].name) === wanted) return byId[0].id;
+    }
+    const exact = teams.filter(function (team) { return norm(team.name) === wanted || norm(team.shortName) === wanted; });
     if (exact.length === 1) return exact[0].id;
-    const partial = teams.filter(function (t) { return norm(t.name).indexOf(wanted) !== -1 || wanted.indexOf(norm(t.name)) !== -1; });
+    if (exact.length > 1) throw new Error("The team name \"" + name + "\" matches more than one Sportradar team in this competition. Select the exact team from the fixture list.");
+    const partial = teams.filter(function (team) { const n = norm(team.name); return n && (n.indexOf(wanted) !== -1 || wanted.indexOf(n) !== -1); });
     if (partial.length === 1) return partial[0].id;
-    throw new Error("Could not match the team \"" + name + "\" to a team in this competition. Pick it from the suggestions or choose the match from the list.");
+    throw new Error("Could not uniquely match \"" + name + "\" to a Sportradar team in " + meta.name + ". Choose the team from a listed fixture or the team suggestions.");
   }
-  async function fetchTeamMatches(teamId) {
-    const d = await srGet("stats_team_lastx/" + encodeURIComponent(teamId) + "/30", 120000);
-    return d && Array.isArray(d.matches) ? d.matches : [];
+  async function fetchTeamMatches(teamId, limit) {
+    const n = Math.max(1, Math.min(100, Number(limit) || 30));
+    const data = await srGet("stats_team_lastx/" + encodeURIComponent(teamId) + "/" + n, 60000, 18000);
+    return gismoMatches(data);
   }
-  function mergeEvents(lists) {
-    const seen = new Set(), out = [];
-    lists.forEach(function (list) { (list || []).forEach(function (m) { const ev = srMatchToHockeyEvent(m); if (ev && !seen.has(ev.id)) { seen.add(ev.id); out.push(ev); } }); });
-    return out;
+  function mergeEvents(lists, meta) {
+    const byId = new Map();
+    (lists || []).forEach(function (list) {
+      (list || []).forEach(function (item) {
+        if (!item || typeof item !== "object") return;
+        let event = null;
+        if (item.homeTeam && item.awayTeam && item.status && item.id != null) {
+          event = item;
+        } else {
+          const raw = Object.assign({}, item);
+          const rawSeason = String(raw._seasonid != null ? raw._seasonid : (raw.seasonid != null ? raw.seasonid : raw.seasonId != null ? raw.seasonId : ""));
+          if (raw._utid == null && raw.utid == null && meta && meta.seasonId && rawSeason === String(meta.seasonId)) raw._utid = meta.id;
+          event = srMatchToHockeyEvent(raw);
+        }
+        if (!event || !event.id) return;
+        event.provider = "sportradar-gismo";
+        const prior = byId.get(String(event.id));
+        if (!prior) byId.set(String(event.id), event);
+        else {
+          // Prefer the richer record when two feeds return the same event.
+          if (!Number.isFinite(ssFinalHockeyGoals(prior.homeScore)) && Number.isFinite(ssFinalHockeyGoals(event.homeScore))) byId.set(String(event.id), event);
+        }
+      });
+    });
+    return Array.from(byId.values()).sort(function (a, b) { return (Number(b.startTimestamp) || 0) - (Number(a.startTimestamp) || 0); });
   }
   window.fetchIceHockeyTeamStats = async function () {
     const league = String(document.getElementById("leagueSelect")?.value || "");
@@ -38123,79 +38381,105 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
     const nameB = String(document.getElementById("teamBName")?.value || "").trim();
     const button = document.getElementById("fetchBtn");
     if (!meta || !window.isIceHockeyLeague(league)) { setStatusText("❌ Select an ice hockey league first.", "err"); return { ok: false }; }
+    if (!meta.seasonId) { setStatusText("❌ Sportradar lists this competition but supplied no current season ID. Fixtures/history cannot be verified for this league.", "err"); return { ok: false }; }
     if (!nameA || !nameB) { setStatusText("❌ Enter both team names first.", "err"); return { ok: false }; }
     if (norm(nameA) === norm(nameB)) { setStatusText("❌ Team A and Team B must be different teams.", "err"); return { ok: false }; }
     if (button) button.disabled = true;
     setFetchAuditIssues([]);
     resetResultsTable();
-    setStatusHTML('<span class="spinner"></span>Fetching ice hockey team results from Sportradar...', "loading");
+    setStatusHTML('<span class="spinner"></span>Fetching selected-season fixtures and team histories from Sportradar...', "loading");
     try {
       if (g_activeFetchController) g_activeFetchController.abort();
       g_activeFetchController = new AbortController();
       window.__abortSignal = g_activeFetchController.signal;
       const idA = await resolveTeamId(nameA, selectedTeamIds.A, meta);
       const idB = await resolveTeamId(nameB, selectedTeamIds.B, meta);
-      if (idA === idB) throw new Error("Team A and Team B resolved to the same team ID.");
+      if (idA === idB) throw new Error("Team A and Team B resolved to the same Sportradar competitor ID.");
       selectedTeamIds.A = idA;
       selectedTeamIds.B = idB;
       const jobs = await Promise.allSettled([
-        fetchTeamMatches(idA), fetchTeamMatches(idB),
-        srGet("stats_team_versus/" + encodeURIComponent(idA) + "/" + encodeURIComponent(idB), 120000).then(function (d) { return d && Array.isArray(d.matches) ? d.matches : []; }),
+        fetchTeamMatches(idA, 30),
+        fetchTeamMatches(idB, 30),
+        srGet("stats_team_versus/" + encodeURIComponent(idA) + "/" + encodeURIComponent(idB), 60000, 18000).then(function (data) { return gismoMatches(data); }),
+        seasonEvents(meta)
       ]);
-      const val = function (i) { return jobs[i].status === "fulfilled" ? jobs[i].value : []; };
-      if (jobs[0].status === "rejected" && jobs[1].status === "rejected") throw new Error("Sportradar team history request failed: " + String(jobs[0].reason && jobs[0].reason.message || jobs[0].reason));
-      let eventsA = mergeEvents([val(0), val(2)]);
-      let eventsB = mergeEvents([val(1), val(2)]);
+      const value = function (index) { return jobs[index].status === "fulfilled" ? jobs[index].value : []; };
+      const rawA = value(0), rawB = value(1), rawH2H = value(2), seasonRows = value(3);
+      const historyFailures = [];
+      jobs.forEach(function (job, index) {
+        if (job.status === "rejected") historyFailures.push(["Team A last-X", "Team B last-X", "head-to-head", "selected season fixtures"][index] + ": " + String(job.reason && job.reason.message || job.reason));
+      });
+      if (jobs[0].status === "rejected" && jobs[1].status === "rejected" && jobs[3].status === "rejected") {
+        throw new Error("Sportradar could not return either team's history or the selected season fixtures. " + historyFailures.join("; "));
+      }
       window.__fixtureTournamentId = meta.id || null;
+      let eventsA = mergeEvents([rawA, rawH2H, seasonRows], meta);
+      let eventsB = mergeEvents([rawB, rawH2H, seasonRows], meta);
       let statsA = ssProcessTeamEvents(eventsA, idA, "Team A", meta.id || null);
       let statsB = ssProcessTeamEvents(eventsB, idB, "Team B", meta.id || null);
-      // Teams with few games in this competition in their last 30: look further back (last 100), as the original engine did.
-      const deeper = [];
-      if (statsA.scoredList.length < 10) deeper.push(srGet("stats_team_lastx/" + encodeURIComponent(idA) + "/100", 120000).then(function (d) { return ["A", d && d.matches || []]; }).catch(function () { return ["A", []]; }));
-      if (statsB.scoredList.length < 10) deeper.push(srGet("stats_team_lastx/" + encodeURIComponent(idB) + "/100", 120000).then(function (d) { return ["B", d && d.matches || []]; }).catch(function () { return ["B", []]; }));
-      if (deeper.length) {
-        const more = await Promise.all(deeper);
-        more.forEach(function (pair) {
-          if (pair[0] === "A") eventsA = mergeEvents([pair[1], val(2)]);
-          else eventsB = mergeEvents([pair[1], val(2)]);
+      // If the last-30 feed does not provide ten usable games in this competition, expand
+      // the provider history to its supported 100-record request and merge it with season rows.
+      const deeperJobs = [];
+      if (statsA.scoredList.length < 10) deeperJobs.push(fetchTeamMatches(idA, 100).then(function (rows) { return ["A", rows]; }).catch(function (error) { return ["A", [], error]; }));
+      if (statsB.scoredList.length < 10) deeperJobs.push(fetchTeamMatches(idB, 100).then(function (rows) { return ["B", rows]; }).catch(function (error) { return ["B", [], error]; }));
+      if (deeperJobs.length) {
+        const deeper = await Promise.all(deeperJobs);
+        deeper.forEach(function (entry) {
+          if (entry[0] === "A") eventsA = mergeEvents([entry[1], rawH2H, seasonRows], meta);
+          else eventsB = mergeEvents([entry[1], rawH2H, seasonRows], meta);
+          if (entry[2]) historyFailures.push("Team " + entry[0] + " last-100 expansion: " + String(entry[2].message || entry[2]));
         });
         statsA = ssProcessTeamEvents(eventsA, idA, "Team A", meta.id || null);
         statsB = ssProcessTeamEvents(eventsB, idB, "Team B", meta.id || null);
       }
       window.__lastEventsA = eventsA;
       window.__lastEventsB = eventsB;
-      if (!statsA.scoredList.length && !statsB.scoredList.length) {
-        throw new Error("No completed games found for both teams in the selected competition. Check the league/team selection.");
+      const totalA = statsA.scoredList.length, totalB = statsB.scoredList.length;
+      const diagnostics = {
+        league: meta.name, tournamentId: meta.id, seasonId: meta.seasonId,
+        sourceCounts: { teamA_last30: rawA.length, teamB_last30: rawB.length, h2h: rawH2H.length, selectedSeason: seasonRows.length },
+        acceptedHistory: { teamA: totalA, teamB: totalB }, failures: historyFailures
+      };
+      try { engineDebug("Sportradar ice-hockey history reconciliation", diagnostics); } catch (_e) {}
+      if (!totalA || !totalB) {
+        const missingSide = !totalA && !totalB ? "both teams" : (!totalA ? nameA : nameB);
+        throw new Error("Sportradar returned incomplete competition history for " + missingSide + ". Accepted completed matches: " + nameA + " " + totalA + ", " + nameB + " " + totalB + ". Raw records: last-30 " + rawA.length + "/" + rawB.length + ", selected-season " + seasonRows.length + ", H2H " + rawH2H.length + ". The engine has not treated missing history as zero or marked this fetch complete. " + (historyFailures.length ? "Provider details: " + historyFailures.join("; ") : "Check whether the provider has completed results for this team in the selected competition."));
       }
       AppState.context.data = defaultMassacreFetchContext();
       AppState.context.data.league = league;
       g_fetchMeta = defaultFetchMeta();
+      // Preserve honest provider provenance in the existing model context. Do not let the
+      // generic/manual default label these automatically fetched samples as manual/SofaScore.
+      g_fetchMeta.A.ft = { source: "sportradar_gismo", venueReliable: !!statsA.venueReliable };
+      g_fetchMeta.B.ft = { source: "sportradar_gismo", venueReliable: !!statsB.venueReliable };
       AppState.injuries.A = defaultInjuryMeta();
       AppState.injuries.B = defaultInjuryMeta();
       hideInjuryBox("A"); hideInjuryBox("B");
-      if (statsA.scoredList.length) updateTeamUIFromStats("A", statsA);
-      if (statsB.scoredList.length) updateTeamUIFromStats("B", statsB);
+      updateTeamUIFromStats("A", statsA);
+      updateTeamUIFromStats("B", statsB);
       let h2hInfo = { ok: false, count: 0 };
-      try { h2hInfo = extractH2HFromPastedEvents(idA, idB); } catch (_h2hErr) { try { engineDebug("Ice hockey H2H failed", { error: _h2hErr?.message || String(_h2hErr) }); } catch (_e) {} }
+      try { h2hInfo = extractH2HFromPastedEvents(idA, idB); }
+      catch (h2hError) { try { engineDebug("Ice hockey H2H failed", { error: h2hError && h2hError.message || String(h2hError) }); } catch (_e) {} }
       const tagA = document.getElementById("aAutoTag");
       const tagB = document.getElementById("bAutoTag");
-      if (tagA) tagA.style.display = statsA.scoredList.length ? "inline" : "none";
-      if (tagB) tagB.style.display = statsB.scoredList.length ? "inline" : "none";
-      const totalA = statsA.scoredList.length, totalB = statsB.scoredList.length;
-      setStatusText("✅ Ice hockey data fetched — " + nameA + ": " + totalA + " completed games; " + nameB + ": " + totalB + " completed games. Goal history, period splits and home/away splits loaded" + (h2hInfo.ok ? "; " + h2hInfo.count + " head-to-head games found." : "; no head-to-head games found.") + " Add the market lines, then press Run.", "ok");
+      if (tagA) tagA.style.display = "inline";
+      if (tagB) tagB.style.display = "inline";
+      const partial = totalA < 5 || totalB < 5 || historyFailures.length > 0 || jobs[2].status === "rejected";
+      const statusMessage = "✅ Sportradar history loaded — " + nameA + ": " + totalA + " completed games; " + nameB + ": " + totalB + " completed games. Selected-season records were reconciled with team history" + (h2hInfo.ok ? "; " + h2hInfo.count + " head-to-head meetings found." : "; no verified head-to-head meeting found.") + (partial ? " ⚠ Partial coverage: inspect the fetch diagnostics before relying on this sample." : "");
+      setStatusText(statusMessage, partial ? "note" : "ok");
       validateFetchSection();
-      try { engineDebug("Ice hockey team history loaded", { league: meta.name, teamA: { id: idA, games: totalA }, teamB: { id: idB, games: totalB } }); } catch (_e) {}
-      return { ok: true, teamA: statsA, teamB: statsB };
-    } catch (err) {
-      setStatusText("❌ " + (err?.message || String(err)), "err");
-      try { engineDebug("Ice hockey fetch failed", { error: err?.message || String(err) }); } catch (_e) {}
-      return { ok: false, error: err?.message || String(err) };
+      try { engineDebug("Ice hockey team history loaded", Object.assign({}, diagnostics, { h2hAccepted: h2hInfo.count, partial: partial })); } catch (_e) {}
+      return { ok: true, partial: partial, teamA: statsA, teamB: statsB, diagnostics: diagnostics };
+    } catch (error) {
+      setStatusText("❌ " + (error && error.message || String(error)), "err");
+      try { engineDebug("Ice hockey fetch failed", { error: error && error.message || String(error), league: meta.name, tournamentId: meta.id, seasonId: meta.seasonId }); } catch (_e) {}
+      return { ok: false, error: error && error.message || String(error) };
     } finally {
       if (button) button.disabled = false;
       unlockFetchBtn();
+      if (window.__abortSignal === (g_activeFetchController && g_activeFetchController.signal)) window.__abortSignal = null;
     }
   };
-
   function boot() {
     const select = document.getElementById("leagueSelect");
     if (!select) return;
