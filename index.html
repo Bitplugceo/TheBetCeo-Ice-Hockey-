@@ -5728,10 +5728,10 @@ const IH_LOCK_REGISTRY = Object.freeze([
   <div id="marketAutoStatus" style="font-size:10px;min-height:12px;margin:-4px 0 6px"></div>
   <div id="marketLineStatus" role="status" aria-live="polite" style="font-size:11px;line-height:1.4;margin:0 0 8px;color:var(--muted)">Select a match to request verified market lines from an authorised ESPN/Sportradar odds feed. No lines are fabricated.</div>
   <div id="marketCoreGrid" style="display:grid;grid-template-columns:1fr 1fr;grid-template-areas:&quot;ft p1&quot; &quot;teamA teamB&quot;;gap:8px;margin-top:0">
-    <div id="ftMarketCell" style="grid-area:ft;min-width:0"><label id="ftMarketLabel">Total Goals — Over/Under (regulation)</label><input id="ftMarket" placeholder="awaiting verified line" aria-label="Total Goals Over/Under line" inputmode="decimal" /></div>
-    <div id="p1MarketSection" style="grid-area:p1;min-width:0"><label>1st Period Goals — Over/Under</label><input id="p1Market" placeholder="awaiting verified line" aria-label="1st Period Goals Over/Under line" inputmode="decimal" /></div>
-    <div id="teamAMarketSection" style="grid-area:teamA;min-width:0"><label id="teamAMarketLabel">Team A Total Goals — Over/Under</label><input id="teamAMarket" placeholder="awaiting verified line" aria-label="Team A Total Goals Over/Under line" inputmode="decimal" /></div>
-    <div id="teamBMarketSection" style="grid-area:teamB;min-width:0"><label id="teamBMarketLabel">Team B Total Goals — Over/Under</label><input id="teamBMarket" placeholder="awaiting verified line" aria-label="Team B Total Goals Over/Under line" inputmode="decimal" /></div>
+    <div id="ftMarketCell" style="grid-area:ft;min-width:0"><label id="ftMarketLabel">FT Total Goals — O/U (regulation)</label><input id="ftMarket" placeholder="awaiting verified line" aria-label="Total Goals Over/Under line" inputmode="decimal" /></div>
+    <div id="p1MarketSection" style="grid-area:p1;min-width:0"><label>P1 Total Goals — O/U</label><input id="p1Market" placeholder="awaiting verified line" aria-label="1st Period Goals Over/Under line" inputmode="decimal" /></div>
+    <div id="teamAMarketSection" style="grid-area:teamA;min-width:0"><label id="teamAMarketLabel">Team A Total Goals — O/U</label><input id="teamAMarket" placeholder="awaiting verified line" aria-label="Team A Total Goals Over/Under line" inputmode="decimal" /></div>
+    <div id="teamBMarketSection" style="grid-area:teamB;min-width:0"><label id="teamBMarketLabel">Team B Total Goals — O/U</label><input id="teamBMarket" placeholder="awaiting verified line" aria-label="Team B Total Goals Over/Under line" inputmode="decimal" /></div>
   </div>
   <div id="backgroundMarketInputs" hidden aria-hidden="true" style="display:none">
     <input id="handicapMarket" type="hidden" />
@@ -5783,7 +5783,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
     </div>
 
      
-    <div id="a2HSection">
+    <div id="a2HSection" style="display:none">
       <div class="market-history-block">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
           <div><label for="a2HScored">2H Scored  </label><input id="a2HScored" placeholder="3,2,4,1,3" aria-label="2H Scored" /></div>
@@ -5841,7 +5841,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
         </div>
       </div>
        
-      <div class="market-history-block">
+      <div class="market-history-block" style="display:none">
          
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
            
@@ -5901,7 +5901,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
     </div>
 
      
-    <div id="b2HSection">
+    <div id="b2HSection" style="display:none">
       <div class="market-history-block">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
           <div><label for="b2HScored">2H Scored  </label><input id="b2HScored" placeholder="3,2,4,1,3" aria-label="2H Scored" /></div>
@@ -5959,7 +5959,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
         </div>
       </div>
        
-      <div class="market-history-block">
+      <div class="market-history-block" style="display:none">
          
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
            
@@ -6024,7 +6024,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
       </div>
     </div>
 
-    <div id="h2h2HSection">
+    <div id="h2h2HSection" style="display:none">
       <div class="market-history-block">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
           <div><label for="a2HH2H">2H Scored <span style="font-size:10px;color:#888">(newest → oldest, max 10)</span></label><input id="a2HH2H" placeholder="3,2,4,1,3" aria-label="2H Scored in H2H (newest to oldest, max 10)" /></div>
@@ -6052,7 +6052,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
           <div><label for="bQ3H2H">P3 Allowed <span style="font-size:10px;color:#888">(Last 10 H2H; newest first, max 10)</span></label><input id="bQ3H2H" placeholder="0,1,1,0,2" aria-label="P3 Allowed in H2H" /></div>
         </div>
       </div>
-      <div class="market-history-block">
+      <div class="market-history-block" style="display:none">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
           <div><label for="aQ4H2H">OT Scored <span style="font-size:10px;color:#888">(Last 10 H2H; newest first, max 10)</span></label><input id="aQ4H2H" placeholder="0,0,1,0,0" aria-label="OT Scored in H2H" /></div>
           <div><label for="bQ4H2H">OT Allowed <span style="font-size:10px;color:#888">(Last 10 H2H; newest first, max 10)</span></label><input id="bQ4H2H" placeholder="0,0,1,0,0" aria-label="OT Allowed in H2H" /></div>
