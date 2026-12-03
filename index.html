@@ -1856,7 +1856,7 @@ function ihBookmakerStatus(msg, bad) {
   function relabel() {
     var a = (document.getElementById("teamAName") || {}).value || "Team A", b = (document.getElementById("teamBName") || {}).value || "Team B";
      
-    [["aFTH2H", a, "home"], ["bFTH2H", b, "away"], ["a1HH2H", a, "home"], ["b1HH2H", b, "away"]].forEach(function (x) {
+    [["aFTH2H", a, "home"], ["bFTH2H", b, "away"]].forEach(function (x) {
       var el = document.getElementById(x[0]); if (el) { el.placeholder = x[1] + " (" + x[2] + ") goals in H2H, newest first"; el.setAttribute("aria-label", el.placeholder); }
     });
   }
@@ -5735,10 +5735,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
   </div>
   <div id="backgroundMarketInputs" hidden aria-hidden="true" style="display:none">
     <input id="handicapMarket" type="hidden" />
-    <!-- Legacy ids remain hidden for saved-input compatibility only. -->
-    <input id="h1Market" type="hidden" /><input id="h2Market" type="hidden" />
     <input id="teamAQ1Market" type="hidden" /><input id="teamBQ1Market" type="hidden" />
-    <input id="h1TeamAMarket" type="hidden" /><input id="h1TeamBMarket" type="hidden" />
     <input id="q1Market" type="hidden" /><input id="q2Market" type="hidden" /><input id="q3Market" type="hidden" /><input id="q4Market" type="hidden" />
     <input id="hqMarket" type="hidden" /><input id="lqMarket" type="hidden" />
   </div>
@@ -5765,38 +5762,8 @@ const IH_LOCK_REGISTRY = Object.freeze([
     </div>
 
      
-    <div id="a1HSection" style="display:none">
-       
-      <div class="market-history-block">
          
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-           
-          <div><label id="a1HScoredLabel">1H Scored  </label><input id="a1HScored" placeholder="3,2,4,1,3" aria-label="1H Scored" /></div>
-           
-          <div><label>1H Allowed </label><input id="a1HAllowed" placeholder="3,2,4,1,3" aria-label="1H Allowed" /></div>
-           
-          <div><label for="a1HScoredHome">Home 1H Scored </label><input id="a1HScoredHome" placeholder="3,2,4,1,3" aria-label="Home 1H Scored" /></div>
-           
-          <div><label for="a1HAllowedHome">Home 1H Allowed </label><input id="a1HAllowedHome" placeholder="3,2,4,1,3" aria-label="Home 1H Allowed" /></div>
-        </div>
-      </div>
-    </div>
-
-     
-    <div id="a2HSection" style="display:none">
-      <div class="market-history-block">
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-          <div><label for="a2HScored">2H Scored  </label><input id="a2HScored" placeholder="3,2,4,1,3" aria-label="2H Scored" /></div>
-          <div><label for="a2HAllowed">2H Allowed  </label><input id="a2HAllowed" placeholder="3,2,4,1,3" aria-label="2H Allowed" /></div>
-          <div><label for="a2HScoredHome">Home 2H Scored </label><input id="a2HScoredHome" placeholder="empty" aria-label="Home 2H Scored" /></div>
-          <div><label for="a2HAllowedHome">Home 2H Allowed </label><input id="a2HAllowedHome" placeholder="empty" aria-label="Home 2H Allowed" /></div>
-          <div><label for="a2HScoredAway">Away 2H Scored </label><input id="a2HScoredAway" placeholder="empty" aria-label="Away 2H Scored" /></div>
-          <div><label for="a2HAllowedAway">Away 2H Allowed </label><input id="a2HAllowedAway" placeholder="empty" aria-label="Away 2H Allowed" /></div>
-        </div>
-      </div>
-    </div>
-
-     
+         
     <div id="aQxSection" style="display:none">
        
       <div class="market-history-block">
@@ -5841,7 +5808,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
         </div>
       </div>
        
-      <div class="market-history-block" style="display:none">
+      <div class="market-history-block">
          
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
            
@@ -5859,7 +5826,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
      
     <div class="venue-role-opposite" hidden aria-hidden="true">
        
-      <input type="hidden" id="aFTScoredAway" /><input type="hidden" id="aFTAllowedAway" /><input type="hidden" id="a1HScoredAway" /><input type="hidden" id="a1HAllowedAway" /><input type="hidden" id="aQ1ScoredAway" /><input type="hidden" id="aQ1AllowedAway" /><input type="hidden" id="aQ2ScoredAway" /><input type="hidden" id="aQ2AllowedAway" /><input type="hidden" id="aQ3ScoredAway" /><input type="hidden" id="aQ3AllowedAway" /><input type="hidden" id="aQ4ScoredAway" /><input type="hidden" id="aQ4AllowedAway" />
+      <input type="hidden" id="aFTScoredAway" /><input type="hidden" id="aFTAllowedAway" /><input type="hidden" id="aQ1ScoredAway" /><input type="hidden" id="aQ1AllowedAway" /><input type="hidden" id="aQ2ScoredAway" /><input type="hidden" id="aQ2AllowedAway" /><input type="hidden" id="aQ3ScoredAway" /><input type="hidden" id="aQ3AllowedAway" /><input type="hidden" id="aQ4ScoredAway" /><input type="hidden" id="aQ4AllowedAway" />
     </div>
   </div>
  
@@ -5883,38 +5850,8 @@ const IH_LOCK_REGISTRY = Object.freeze([
     </div>
 
      
-    <div id="b1HSection" style="display:none">
-       
-      <div class="market-history-block">
          
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-           
-          <div><label id="b1HScoredLabel">1H Scored  </label><input id="b1HScored" placeholder="3,2,4,1,3" aria-label="1H Scored" /></div>
-           
-          <div><label>1H Allowed </label><input id="b1HAllowed" placeholder="3,2,4,1,3" aria-label="1H Allowed" /></div>
-           
-          <div><label for="b1HScoredAway">Away 1H Scored </label><input id="b1HScoredAway" placeholder="3,2,4,1,3" aria-label="Away 1H Scored" /></div>
-           
-          <div><label for="b1HAllowedAway">Away 1H Allowed </label><input id="b1HAllowedAway" placeholder="3,2,4,1,3" aria-label="Away 1H Allowed" /></div>
-        </div>
-      </div>
-    </div>
-
-     
-    <div id="b2HSection" style="display:none">
-      <div class="market-history-block">
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-          <div><label for="b2HScored">2H Scored  </label><input id="b2HScored" placeholder="3,2,4,1,3" aria-label="2H Scored" /></div>
-          <div><label for="b2HAllowed">2H Allowed  </label><input id="b2HAllowed" placeholder="3,2,4,1,3" aria-label="2H Allowed" /></div>
-          <div><label for="b2HScoredHome">Home 2H Scored </label><input id="b2HScoredHome" placeholder="empty" aria-label="Home 2H Scored" /></div>
-          <div><label for="b2HAllowedHome">Home 2H Allowed </label><input id="b2HAllowedHome" placeholder="empty" aria-label="Home 2H Allowed" /></div>
-          <div><label for="b2HScoredAway">Away 2H Scored </label><input id="b2HScoredAway" placeholder="empty" aria-label="Away 2H Scored" /></div>
-          <div><label for="b2HAllowedAway">Away 2H Allowed </label><input id="b2HAllowedAway" placeholder="empty" aria-label="Away 2H Allowed" /></div>
-        </div>
-      </div>
-    </div>
-
-     
+         
     <div id="bQxSection" style="display:none">
        
       <div class="market-history-block">
@@ -5959,7 +5896,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
         </div>
       </div>
        
-      <div class="market-history-block" style="display:none">
+      <div class="market-history-block">
          
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
            
@@ -5977,7 +5914,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
      
     <div class="venue-role-opposite" hidden aria-hidden="true">
        
-      <input type="hidden" id="bFTScoredHome" /><input type="hidden" id="bFTAllowedHome" /><input type="hidden" id="b1HScoredHome" /><input type="hidden" id="b1HAllowedHome" /><input type="hidden" id="bQ1ScoredHome" /><input type="hidden" id="bQ1AllowedHome" /><input type="hidden" id="bQ2ScoredHome" /><input type="hidden" id="bQ2AllowedHome" /><input type="hidden" id="bQ3ScoredHome" /><input type="hidden" id="bQ3AllowedHome" /><input type="hidden" id="bQ4ScoredHome" /><input type="hidden" id="bQ4AllowedHome" />
+      <input type="hidden" id="bFTScoredHome" /><input type="hidden" id="bFTAllowedHome" /><input type="hidden" id="bQ1ScoredHome" /><input type="hidden" id="bQ1AllowedHome" /><input type="hidden" id="bQ2ScoredHome" /><input type="hidden" id="bQ2AllowedHome" /><input type="hidden" id="bQ3ScoredHome" /><input type="hidden" id="bQ3AllowedHome" /><input type="hidden" id="bQ4ScoredHome" /><input type="hidden" id="bQ4AllowedHome" />
     </div>
   </div>
  
@@ -6015,25 +5952,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
       </div>
     </div>
 
-    <div id="h2h1HSection" style="display: none">
-      <div class="market-history-block">
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-          <div><label id="use1HH2HLabel" for="a1HH2H">1H Scored <span style="font-size:10px;color:#888">(newest → oldest, max 10)</span></label><input id="a1HH2H" placeholder="3,2,4,1,3" aria-label="1H Scored in H2H (newest to oldest, max 10)" /></div>
-          <div><label for="b1HH2H">1H Allowed <span style="font-size:10px;color:#888">(newest → oldest, max 10)</span></label><input id="b1HH2H" placeholder="3,2,4,1,3" aria-label="1H Allowed in H2H (newest to oldest, max 10)" /></div>
-        </div>
-      </div>
-    </div>
-
-    <div id="h2h2HSection" style="display:none">
-      <div class="market-history-block">
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-          <div><label for="a2HH2H">2H Scored <span style="font-size:10px;color:#888">(newest → oldest, max 10)</span></label><input id="a2HH2H" placeholder="3,2,4,1,3" aria-label="2H Scored in H2H (newest to oldest, max 10)" /></div>
-          <div><label for="b2HH2H">2H Allowed <span style="font-size:10px;color:#888">(newest → oldest, max 10)</span></label><input id="b2HH2H" placeholder="3,2,4,1,3" aria-label="2H Allowed in H2H (newest to oldest, max 10)" /></div>
-        </div>
-      </div>
-    </div>
-
-    <div id="h2hQxSection" style="display:none">
+            <div id="h2hQxSection" style="display:none">
       <div class="market-history-block">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
           <div><label id="h2hQxLabel" for="aQ1H2H">P1 Scored <span style="font-size:10px;color:#888">(Last 10 H2H; newest first, max 10)</span></label><input id="aQ1H2H" placeholder="1,0,2,1,1" aria-label="P1 Scored in H2H" /></div>
@@ -6052,7 +5971,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
           <div><label for="bQ3H2H">P3 Allowed <span style="font-size:10px;color:#888">(Last 10 H2H; newest first, max 10)</span></label><input id="bQ3H2H" placeholder="0,1,1,0,2" aria-label="P3 Allowed in H2H" /></div>
         </div>
       </div>
-      <div class="market-history-block" style="display:none">
+      <div class="market-history-block">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
           <div><label for="aQ4H2H">OT Scored <span style="font-size:10px;color:#888">(Last 10 H2H; newest first, max 10)</span></label><input id="aQ4H2H" placeholder="0,0,1,0,0" aria-label="OT Scored in H2H" /></div>
           <div><label for="bQ4H2H">OT Allowed <span style="font-size:10px;color:#888">(Last 10 H2H; newest first, max 10)</span></label><input id="bQ4H2H" placeholder="0,0,1,0,0" aria-label="OT Allowed in H2H" /></div>
@@ -7183,7 +7102,7 @@ async function ihLiveFetchHockeyEvents(eventIds) {
 function extractH2HFromEvents(forcedIdA, forcedIdB) {
   const idA = String(forcedIdA || (typeof selectedTeamIds !== "undefined" && selectedTeamIds.A) || window.__ihPickedFixtureTeams?.A?.id || "").trim();
   const idB = String(forcedIdB || (typeof selectedTeamIds !== "undefined" && selectedTeamIds.B) || window.__ihPickedFixtureTeams?.B?.id || "").trim();
-  const ids = ["aFTH2H", "bFTH2H", "a1HH2H", "b1HH2H", "a2HH2H", "b2HH2H", ...IH_H2H_Q_IDS];
+  const ids = ["aFTH2H", "bFTH2H", ...IH_H2H_Q_IDS];
   const clearAutoH2HState = function () {
     window.__h2hEntryCache = []; window.__h2hGateRows = [];
     const h2hTag = document.getElementById("h2hAutoTag");
@@ -8147,7 +8066,6 @@ function ihBookmakerSwapTeamField(field) {
   if (!field) return field;
   var pairs = {
     "227": ["228", "teamBMarket"], "228": ["227", "teamAMarket"],
-    "69": ["70", "h1TeamBMarket"], "70": ["69", "h1TeamAMarket"],
     "__qx_q1a": ["__qx_q1b", "teamBQ1Market"], "__qx_q1b": ["__qx_q1a", "teamAQ1Market"]
   };
   var pair = pairs[String(field[0])];
@@ -12282,8 +12200,7 @@ let g_fetchMeta = defaultFetchMeta();
  
 function getH2HFieldIds(kind) {
   const map = {
-    ft: ["aFTH2H", "bFTH2H"],
-    h1: ["a1HH2H", "b1HH2H"],
+    ft: ["aFTH2H", "bFTH2H"]
   };
   return map[String(kind || "").toLowerCase()] || null;
 }
@@ -16406,10 +16323,10 @@ function getRawMarketInputMap() {
     ft: document.getElementById("ftMarket")?.value || "",
     p1: document.getElementById("p1Market")?.value || "",
     handicap: document.getElementById("handicapMarket")?.value || "",
-    h1: document.getElementById("h1Market")?.value || "",
-    h2: (typeof normalizeLeagueKey === "function" ? normalizeLeagueKey(document.getElementById("leagueSelect")?.value || "") : String(document.getElementById("leagueSelect")?.value || "").toLowerCase()) === "ncaa" ? "" : (document.getElementById("h2Market")?.value || ""),
-    h1_team_a: document.getElementById("h1TeamAMarket")?.value || "",
-    h1_team_b: document.getElementById("h1TeamBMarket")?.value || "",
+    h1: "",
+    h2: "",
+    h1_team_a: "",
+    h1_team_b: "",
     q1_team_a: document.getElementById("teamAQ1Market")?.value || "",
     q1_team_b: document.getElementById("teamBQ1Market")?.value || "",
     team_a: document.getElementById("teamAMarket")?.value || "",
@@ -24526,12 +24443,8 @@ function buildLooseParsedState() {
   return {
     aFTScored: readLooseSeries("aFTScored"),
     bFTScored: readLooseSeries("bFTScored"),
-    a1HScored: readLooseSeries("a1HScored"),
-    b1HScored: readLooseSeries("b1HScored"),
     aFTH2H: readLooseSeries("aFTH2H"),
     bFTH2H: readLooseSeries("bFTH2H"),
-    a1HH2H: readLooseSeries("a1HH2H"),
-    b1HH2H: readLooseSeries("b1HH2H"),
   };
 }
  
@@ -24619,26 +24532,15 @@ function annotateIntelligenceDiagnostics(picks) {
 const FIELD_GROUPS = {
   markets: [
     "ftMarket", "p1Market", "teamAMarket", "teamBMarket", "handicapMarket",
-    "h1Market", "h2Market", "teamAQ1Market", "teamBQ1Market", "h1TeamAMarket", "h1TeamBMarket",
+    "teamAQ1Market", "teamBQ1Market",
     "q1Market", "q2Market", "q3Market", "q4Market", "hqMarket", "lqMarket"],
-  teamAOverall: ["aFTScored", "a1HScored"],
-  teamBOverall: ["bFTScored", "b1HScored"],
+  teamAOverall: ["aFTScored"],
+  teamBOverall: ["bFTScored"],
   h2h: [
     "aFTH2H",
-    "bFTH2H",
-    "a1HH2H",
-    "b1HH2H",
-    "a2HH2H",
-    "b2HH2H"],
+    "bFTH2H"],
   autoTags: ["aAutoTag", "bAutoTag", "h2hAutoTag", "mAutoTag"],
-  periodInputs: [
-    "a1HScored",
-    "a1HAllowed",
-    "b1HScored",
-    "b1HAllowed",
-    "a1HH2H",
-    "b1HH2H",
-    "h1Market"],
+  periodInputs: [],
 };
  
 function setFieldValues(ids, value = "") {
@@ -24699,31 +24601,17 @@ function clearSideFields(side) {
       ? [
           "aFTScored",
           "aFTAllowed",
-          "a1HScored",
-          "a1HAllowed",
           "aFTScoredHome",
           "aFTAllowedHome",
           "aFTScoredAway",
-          "aFTAllowedAway",
-          "a1HScoredHome",
-          "a1HAllowedHome",
-          "a1HScoredAway",
-          "a1HAllowedAway",
-          "a2HScored", "a2HAllowed", "a2HScoredHome", "a2HAllowedHome", "a2HScoredAway", "a2HAllowedAway"]
+          "aFTAllowedAway"]
       : [
           "bFTScored",
           "bFTAllowed",
-          "b1HScored",
-          "b1HAllowed",
           "bFTScoredHome",
           "bFTAllowedHome",
           "bFTScoredAway",
-          "bFTAllowedAway",
-          "b1HScoredHome",
-          "b1HAllowedHome",
-          "b1HScoredAway",
-          "b1HAllowedAway",
-          "b2HScored", "b2HAllowed", "b2HScoredHome", "b2HAllowedHome", "b2HScoredAway", "b2HAllowedAway"];
+          "bFTAllowedAway"];
    
   ids.forEach((id) => {
     const el = document.getElementById(id);
@@ -24768,10 +24656,6 @@ function clearH2HFields() {
   [
     "aFTH2H",
     "bFTH2H",
-    "a1HH2H",
-    "b1HH2H",
-    "a2HH2H",
-    "b2HH2H",
     ...IH_H2H_Q_IDS].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.value = "";
@@ -27430,8 +27314,8 @@ function extractInputs() {
     return (document.getElementById(id)?.value || "").trim() ? parseGames(id) : null;
   }
   const _inputLeague = typeof normalizeLeagueKey === "function" ? normalizeLeagueKey(document.getElementById("leagueSelect")?.value || "") : String(document.getElementById("leagueSelect")?.value || "").toLowerCase().trim();
-  const h1Line = readLine("h1Market");
-  const h2Line = readLine("h2Market");
+  const h1Line = null;
+  const h2Line = null;
   const ftLine = readLine("ftMarket");
    
   const parsed = {
@@ -27439,24 +27323,16 @@ function extractInputs() {
     aFTAllowed: readSeries("aFTAllowed"),
     bFTScored: readSeries("bFTScored"),
     bFTAllowed: readSeries("bFTAllowed"),
-    a1HScored: readSeries("a1HScored"),
-    a1HAllowed: readSeries("a1HAllowed"),
-    b1HScored: readSeries("b1HScored"),
-    b1HAllowed: readSeries("b1HAllowed"),
     aFTH2H: readSeries("aFTH2H"),
     bFTH2H: readSeries("bFTH2H"),
-    a1HH2H: readSeries("a1HH2H"),
-    b1HH2H: readSeries("b1HH2H"),
     aFTScoredHome: readSeries("aFTScoredHome"),
     aFTAllowedHome: readSeries("aFTAllowedHome"),
     aFTScoredAway: readSeries("aFTScoredAway"),
     aFTAllowedAway: readSeries("aFTAllowedAway"),
-        a1HScoredHome: readSeries("a1HScoredHome"), a1HAllowedHome: readSeries("a1HAllowedHome"), a1HScoredAway: readSeries("a1HScoredAway"), a1HAllowedAway: readSeries("a1HAllowedAway"),
     bFTScoredHome: readSeries("bFTScoredHome"),
     bFTAllowedHome: readSeries("bFTAllowedHome"),
     bFTScoredAway: readSeries("bFTScoredAway"),
     bFTAllowedAway: readSeries("bFTAllowedAway"),
-        b1HScoredHome: readSeries("b1HScoredHome"), b1HAllowedHome: readSeries("b1HAllowedHome"), b1HScoredAway: readSeries("b1HScoredAway"), b1HAllowedAway: readSeries("b1HAllowedAway"),
   };
    
   const lines = {
@@ -27467,8 +27343,8 @@ function extractInputs() {
     q1bLine: readLine("teamBQ1Market"),
     aLine: readLine("teamAMarket"),
     bLine: readLine("teamBMarket"),
-    h1aLine: readLine("h1TeamAMarket"),
-    h1bLine: readLine("h1TeamBMarket"),
+    h1aLine: null,
+    h1bLine: null,
     hqLine: readLine("hqMarket"),
     lqLine: readLine("lqMarket"),
     q1Line: readLine("q1Market"),
@@ -27593,7 +27469,7 @@ function ihWipeMatchState(reason) {
   }
   try { unlockFetchBtn(); } catch (_e) {}
    
-  ["teamAName", "teamBName", "ftMarket", "p1Market", "handicapMarket", "h1Market", "h2Market", "teamAQ1Market", "teamBQ1Market", "teamAMarket", "teamBMarket", "h1TeamAMarket", "h1TeamBMarket", "hqMarket", "lqMarket", "q1Market", "q2Market", "q3Market", "q4Market",
+  ["teamAName", "teamBName", "ftMarket", "p1Market", "handicapMarket", "teamAQ1Market", "teamBQ1Market", "teamAMarket", "teamBMarket", "hqMarket", "lqMarket", "q1Market", "q2Market", "q3Market", "q4Market",
    "minutesOverrideA", "minutesOverrideB"].forEach((id) => {
     const el = document.getElementById(id); if (el) { el.value = ""; el.style.borderColor = ""; }
   });
@@ -27738,14 +27614,10 @@ function pickFixture(homeName, homeId, awayName, awayId, eventDate) {
     "ftMarket",
     "p1Market",
     "handicapMarket",
-    "h1Market",
-    "h2Market",
     "teamAQ1Market",
     "teamBQ1Market",
     "teamAMarket",
     "teamBMarket",
-    "h1TeamAMarket",
-    "h1TeamBMarket",
     "hqMarket",
     "lqMarket",
     "q1Market",
@@ -27809,7 +27681,7 @@ function clearAll() {
   const espn = document.getElementById("espnSection");
   if (espn) espn.style.display = "none";
    
-  ["a1HSection", "b1HSection", "h2h1HSection", "aQxSection", "bQxSection"].forEach((id) => {
+  ["aQxSection", "bQxSection"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.style.display = "none";
   });
@@ -27917,7 +27789,7 @@ function onLeagueChange() {
   if (_marketLookupEl) { _marketLookupEl.hidden = true; _marketLookupEl.style.display = "none"; }
    
    
-  ["a1HSection", "b1HSection", "h2h1HSection"].forEach((id) => {
+  [].forEach((id) => {
     const el = document.getElementById(id);
     const _periods = getLeagueRegulationPeriods(leagueVal);
     if (el) el.style.display = "none";  // ice hockey has no halves
@@ -27955,10 +27827,6 @@ function onLeagueChange() {
 
   const teamAQ1MarketEl = document.getElementById("teamAQ1MarketSection");
   if (teamAQ1MarketEl) teamAQ1MarketEl.style.display = leagueVal && _periodFormatForMarkets === 3 ? "block" : "none";
-  const h1TeamEl = document.getElementById("h1TeamMarketSection");
-   
-  if (h1TeamEl) h1TeamEl.style.display = "none";
-   
   {  
     const _qxEl = document.getElementById("qxMarketSection");
     let _qxOk = !!leagueVal;
@@ -28252,7 +28120,7 @@ const fixtureSelect = document.getElementById("fixtureSelect");
   const espnEl = document.getElementById("espnSection");
   if (espnEl) espnEl.style.display = "none";
    
-  ["a1HSection", "b1HSection", "h2h1HSection", "h1MarketSection", "aQxSection", "bQxSection"].forEach((id) => {
+  ["aQxSection", "bQxSection"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.style.display = "none";
   });
@@ -28352,9 +28220,7 @@ const fixtureSelect = document.getElementById("fixtureSelect");
    
   [
     ["aFTH2H", "ft"],
-    ["bFTH2H", "ft"],
-    ["a1HH2H", "h1"],
-    ["b1HH2H", "h1"]].forEach(([id, kind]) => {
+    ["bFTH2H", "ft"]].forEach(([id, kind]) => {
     const el = document.getElementById(id);
     if (!el) return;
      
@@ -28373,12 +28239,10 @@ const fixtureSelect = document.getElementById("fixtureSelect");
   const bucketMap = {};
    
   [
-    "aFTScored","aFTAllowed","a1HScored","a1HAllowed",
+    "aFTScored","aFTAllowed",
     "aFTScoredHome","aFTAllowedHome","aFTScoredAway","aFTAllowedAway",
-    "a1HScoredHome","a1HAllowedHome","a1HScoredAway","a1HAllowedAway",
-    "bFTScored","bFTAllowed","b1HScored","b1HAllowed",
-    "bFTScoredHome","bFTAllowedHome","bFTScoredAway","bFTAllowedAway",
-    "b1HScoredHome","b1HAllowedHome","b1HScoredAway","b1HAllowedAway"].forEach(function(id){
+    "bFTScored","bFTAllowed",
+    "bFTScoredHome","bFTAllowedHome","bFTScoredAway","bFTAllowedAway"].forEach(function(id){
     const side = id.charAt(0) === "a" ? "A" : "B";
     const rest = id.slice(1);
     let market = "ft";
@@ -28421,8 +28285,8 @@ const fixtureSelect = document.getElementById("fixtureSelect");
   });
    
   [
-    "ftMarket", "p1Market", "handicapMarket", "teamAMarket", "teamBMarket", "h1Market", "h2Market",
-    "h1TeamAMarket", "h1TeamBMarket", "teamAQ1Market", "teamBQ1Market", "q1Market", "q2Market", "q3Market", "q4Market",
+    "ftMarket", "p1Market", "handicapMarket", "teamAMarket", "teamBMarket",
+    "teamAQ1Market", "teamBQ1Market", "q1Market", "q2Market", "q3Market", "q4Market",
     "hqMarket", "lqMarket"].forEach((id) => {
     const el = document.getElementById(id);
      
@@ -28476,8 +28340,8 @@ const fixtureSelect = document.getElementById("fixtureSelect");
         "leagueSelect",
         "teamAName",
         "teamBName",
-        "ftMarket", "p1Market", "handicapMarket", "h1Market", "h2Market",
-        "teamAMarket", "teamBMarket", "h1TeamAMarket", "h1TeamBMarket",
+        "ftMarket", "p1Market", "handicapMarket",
+        "teamAMarket", "teamBMarket",
         "teamAQ1Market", "teamBQ1Market",
         "q1Market", "q2Market", "q3Market", "q4Market",
         "hqMarket", "lqMarket",
@@ -28485,14 +28349,8 @@ const fixtureSelect = document.getElementById("fixtureSelect");
         "aFTAllowed",
         "bFTScored",
         "bFTAllowed",
-        "a1HScored",
-        "a1HAllowed",
-        "b1HScored",
-        "b1HAllowed",
         "aFTH2H",
         "bFTH2H",
-        "a1HH2H",
-        "b1HH2H",
         "aFTScoredHome",
         "aFTAllowedHome",
         "aFTScoredAway",
@@ -28501,8 +28359,6 @@ const fixtureSelect = document.getElementById("fixtureSelect");
         "bFTAllowedHome",
         "bFTScoredAway",
         "bFTAllowedAway",
-        "a1HScoredHome", "a1HAllowedHome", "a1HScoredAway", "a1HAllowedAway",
-        "b1HScoredHome", "b1HAllowedHome", "b1HScoredAway", "b1HAllowedAway",
         "hqMarket", "lqMarket", "q1Market", "q2Market", "q3Market", "q4Market"].concat(["a", "b"].reduce(function (acc, t) { for (let q = 1; q <= 4; q++) { acc.push(t + "Q" + q + "Scored", t + "Q" + q + "Allowed"); } return acc; }, []));
       const out = {};
        
@@ -31209,7 +31065,7 @@ function bindMulti() {
     return ({ ft: "FT Total", h1: "1H Total", h2: "2H Total", team_a: "Team A Total", team_b: "Team B Total", h1_team_a: "1H Team A", h1_team_b: "1H Team B", q1: "Q1 Total", q1_team_a: "Q1 Team A", q1_team_b: "Q1 Team B", q2: "Q2 Total", q3: "Q3 Total", q4: "Q4 Total", hq: "Highest Period", lq: "Lowest Period" })[key] || String(key || "").toUpperCase();
   }
   function apRIMarketKeyFromField(id) {
-    return ({ ftMarket: "ft", h1Market: "h1", h2Market: "h2", teamAMarket: "team_a", teamBMarket: "team_b", h1TeamAMarket: "h1_team_a", h1TeamBMarket: "h1_team_b", q1Market: "q1", teamAQ1Market: "q1_team_a", teamBQ1Market: "q1_team_b", q2Market: "q2", q3Market: "q3", q4Market: "q4", hqMarket: "hq", lqMarket: "lq" })[id] || "";
+    return ({ ftMarket: "ft", teamAMarket: "team_a", teamBMarket: "team_b", q1Market: "q1", teamAQ1Market: "q1_team_a", teamBQ1Market: "q1_team_b", q2Market: "q2", q3Market: "q3", q4Market: "q4", hqMarket: "hq", lqMarket: "lq" })[id] || "";
   }
     function apRIH2H(market,line,side){
   var source=typeof ih710H2H==="function"?ih710H2H(market):null,rows=Array.isArray(source)?source:[];
