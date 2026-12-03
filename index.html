@@ -5610,7 +5610,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
     <select id="leagueSelect" class="league-box" aria-describedby="hockeyCatalogStatus">
       <option value="">Loading Sportradar ice-hockey competitions...</option>
     </select>
-    <div id="hockeyCatalogStatus" role="status" aria-live="polite" style="font-size:11px;line-height:1.4;margin:5px 0 8px;color:#777">Discovering competitions from Sportradar. The list is provider-driven; it is not a hard-coded worldwide league count.</div>
+    <div id="hockeyCatalogStatus" role="status" aria-live="polite" style="font-size:11px;line-height:1.4;margin:5px 0 8px;color:#777"></div>
   </div>
  
 <div class="section" id="espnSection" style="display: none">
@@ -5637,8 +5637,6 @@ const IH_LOCK_REGISTRY = Object.freeze([
        
       <option value="">- Select match -</option>
     </select>
-    <div id="fixtureVenueDisplay" aria-live="polite" style="font-size:12px;line-height:1.4;margin:4px 0 8px;color:#4b5563">Venue: Select a match to load its venue.</div>
-
      
      
     <label id="teamALabel" for="teamAName" style="font-size: 12px">Team A Name (Home)</label>
@@ -5701,7 +5699,7 @@ const IH_LOCK_REGISTRY = Object.freeze([
   </div>
 
      
-    <div class="section" id="v24CardSection" style="display:none">
+    <div class="section" id="v24CardSection" style="display:none !important">
        
       <button type="button" class="section-toggle" onclick="this.parentElement.classList.toggle('collapsed')">
          
@@ -5724,9 +5722,8 @@ const IH_LOCK_REGISTRY = Object.freeze([
     </div>
  
 <div class="section" id="marketSection">
-  <h3>Market Lines <span class="autofill-indicator" id="mAutoTag">Provider-verified lines only</span></h3>
+  <h3>Market Lines <span class="autofill-indicator" id="mAutoTag">✅ Auto-filled</span></h3>
   <div id="marketAutoStatus" style="font-size:10px;min-height:12px;margin:-4px 0 6px"></div>
-  <div id="marketLineStatus" role="status" aria-live="polite" style="font-size:11px;line-height:1.4;margin:0 0 8px;color:var(--muted)">Select a match to request verified market lines from an authorised ESPN/Sportradar odds feed. No lines are fabricated.</div>
   <div id="marketCoreGrid" style="display:grid;grid-template-columns:1fr 1fr;grid-template-areas:&quot;ft p1&quot; &quot;teamA teamB&quot;;gap:8px;margin-top:0">
     <div id="ftMarketCell" style="grid-area:ft;min-width:0"><label id="ftMarketLabel">FT Total Goals — O/U (regulation)</label><input id="ftMarket" placeholder="awaiting verified line" aria-label="Total Goals Over/Under line" inputmode="decimal" /></div>
     <div id="p1MarketSection" style="grid-area:p1;min-width:0"><label>P1 Total Goals — O/U</label><input id="p1Market" placeholder="awaiting verified line" aria-label="1st Period Goals Over/Under line" inputmode="decimal" /></div>
@@ -27562,25 +27559,10 @@ function ihAfterBlank(fn) {
  
  
 
-function ihUpdateFixtureVenueDisplay() {
-  const el = document.getElementById("fixtureVenueDisplay");
-  if (!el) return;
-  const select = document.getElementById("fixtureSelect");
-  const opt = select && select.selectedIndex >= 0 ? select.options[select.selectedIndex] : null;
-  if (!opt || !opt.value) { el.textContent = "Venue: Select a match to load its venue."; return; }
-  const name = String(opt.dataset.venueName || "").trim();
-  const city = String(opt.dataset.venueCity || "").trim();
-  const state = String(opt.dataset.venueState || "").trim();
-  const country = String(opt.dataset.venueCountry || "").trim();
-  const place = [name, city, state, country].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(", ");
-  const neutral = String(opt.dataset.neutralSite || "").toLowerCase() === "true";
-  el.textContent = "Venue: " + (place || "Not supplied by the fixture feed") + (neutral ? " · Neutral site" : "");
-}
- 
 function onFixtureSelect() {
   const select = document.getElementById("fixtureSelect");
   const opt = select && select.options[select.selectedIndex];
-  if (!opt || !opt.value) { ihWipeMatchState("select-match placeholder"); ihUpdateFixtureVenueDisplay(); return; }  
+  if (!opt || !opt.value) { ihWipeMatchState("select-match placeholder"); return; }  
    
   pickFixture(
     opt.dataset.home || "",
@@ -27589,7 +27571,6 @@ function onFixtureSelect() {
     opt.dataset.awayId || "",
     opt.dataset.eventDate || "",
   );
-  ihUpdateFixtureVenueDisplay();
 }
  
 function pickFixture(homeName, homeId, awayName, awayId, eventDate) {
@@ -27870,7 +27851,6 @@ AppState.injuries.A = defaultInjuryMeta();
     fsel.innerHTML = '<option value="">— Select match —</option>';
     fsel.value = "";
   }
-  try { ihUpdateFixtureVenueDisplay(); } catch (_venueUIError) {}
    
   if (!league) {
     lockFrom("espnSection");
@@ -37827,7 +37807,6 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
       select.appendChild(option);
     });
     select.value = "";
-    try { ihUpdateFixtureVenueDisplay(); } catch (_e) {}
     try {
       engineDebug("Ice hockey fixtures loaded", { league: meta.name, date: localDate, count: events.length, seasonRecords: all.length, source: "Sportradar Gismo season fixtures", error: failed || undefined });
     } catch (_e) {}
@@ -38334,8 +38313,8 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
 // markets:{totalGoalsLine,firstPeriodGoalsLine,homeTeamTotalLine,awayTeamTotalLine,homeHandicapLine}}.
 // Settlement labels are mandatory: reject any odds snapshot whose period rules do not match the model.
 async function ihAutoFetchHockeyMarketLines() {
-  const status = document.getElementById("marketLineStatus");
-  const say = (msg, warning) => { if(status){ status.textContent=msg; status.style.color=warning?"#b45309":"var(--muted)"; } };
+  const status = document.getElementById("marketAutoStatus");
+  const say = (msg, warning) => { if(status){ status.textContent=msg; status.style.color=warning?"#b45309":"var(--muted)"; status.style.display=msg?"block":"none"; } };
   const put = (id,value) => { const el=document.getElementById(id); if(!el)return; const valid=value!==null&&value!==undefined&&value!==""&&Number.isFinite(Number(value)); el.value=valid?String(Number(value)):""; el.dispatchEvent(new Event("input",{bubbles:true})); };
   const meta = typeof getCurrentFixtureMeta === "function" ? (getCurrentFixtureMeta() || {}) : {};
   const eventId=String(meta.eventId||meta.fixtureId||meta.gameId||"");
